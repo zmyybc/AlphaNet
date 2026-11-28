@@ -287,6 +287,8 @@ class AlphaNet_hiku(hk.Module):
     def __init__(self, config, name=None):
         super().__init__(name=name)
         self.config = config
+        if getattr(config, "smooth_angle", False) or getattr(config, "smooth_cutoff", False):
+            raise NotImplementedError("smooth_angle / smooth_cutoff are implemented in the PyTorch model only")
         if config.dtype == "64":
             self.dtype = jnp.float64
         else:

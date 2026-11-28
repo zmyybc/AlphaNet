@@ -98,6 +98,7 @@ class AlphaNetEdgeForcesWrapper(torch.nn.Module):
         self.chi1 = model.chi1
         self.complex_type = model.complex_type
         self.rcutfac = float(model.cutoff)
+        self.smooth_cutoff = bool(getattr(model, "smooth_cutoff", False))
         
         self.register_buffer("atomic_numbers", torch.arange(1, 95)) 
         self.eval() 
@@ -188,9 +189,15 @@ class AlphaNetEdgeForcesWrapper(torch.nn.Module):
         i = edge_index[1] 
         edge_diff = edge_vec / (dist.unsqueeze(1) + self.eps)
         
-        edge_vec_mean = scatter(edge_vec, i, reduce='mean', dim=0, dim_size=n_total) 
-        edge_cross = torch.cross(edge_vec, edge_vec_mean[i])
-        edge_vertical = torch.cross(edge_diff, edge_cross)
+        smooth_cutoff = getattr(self, "smooth_cutoff", False)  # absent in wrappers pickled before this option
+        if smooth_cutoff:  # same envelope-weighted mean as AlphaNet.forward
+            w = rbounds.unsqueeze(-1)
+            w_sum = scatter(w, i, reduce='sum', dim=0, dim_size=n_total).clamp(min=self.eps)
+            edge_vec_mean = scatter(edge_vec * w, i, reduce='sum', dim=0, dim_size=n_total) / w_sum
+        else:
+            edge_vec_mean = scatter(edge_vec, i, reduce='mean', dim=0, dim_size=n_total)
+        edge_cross = torch.cross(edge_vec, edge_vec_mean[i], dim=-1)
+        edge_vertical = torch.cross(edge_diff, edge_cross, dim=-1)
         edge_frame = torch.cat((edge_diff.unsqueeze(-1), edge_cross.unsqueeze(-1), edge_vertical.unsqueeze(-1)), dim=-1)
         
         # Sync initial s features
@@ -219,7 +226,7 @@ class AlphaNetEdgeForcesWrapper(torch.nn.Module):
         quantum = torch.complex(real, imagine)
 
         rope: Optional[Tensor] = None
-        
+        msg_weight: Optional[Tensor] = rbounds.unsqueeze(-1) if smooth_cutoff else None
         # Message Passing Layers
         for i_layer, (message_layer, fte, kernel_real, kernel_imag) in enumerate(zip(
             self.message_layers, self.FTEs, self.kernels_real, self.kernels_imag
@@ -243,7 +250,7 @@ class AlphaNetEdgeForcesWrapper(torch.nn.Module):
             else:
                 rope_full = None
             
-            new_rope_full, ds_full, dvec_full = message_layer(s_full, vec_full, edge_index, radial_emb, edge_weight, edge_diff, rope_full)
+            new_rope_full, ds_full, dvec_full = message_layer(s_full, vec_full, edge_index, radial_emb, edge_weight, edge_diff, rope_full, msg_weight)
             
             rope = new_rope_full[:n_local]
             ds = ds_full[:n_local]

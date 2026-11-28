@@ -89,6 +89,12 @@ class AlphaConfig(BaseSettings):
     has_norm_before_flag: bool = True
     has_norm_after_flag: bool = False
     reduce_mode: str = "sum"
+    # Continuity options (PyTorch model only; both change the functional form, so a model must be trained with them).
+    # smooth_angle: use (cos, sin) of the message phase instead of atan2, which jumps by 2*pi across its branch cut.
+    # smooth_cutoff: weight the messages and the local-frame mean by the cosine cutoff envelope, so that a neighbour
+    # entering or leaving the cutoff sphere changes the energy continuously.
+    smooth_angle: bool = False
+    smooth_cutoff: bool = False
     zbl: bool = False
     zbl_w: Optional[list] = [0.187,0.3769,0.189,0.081,0.003,0.037,0.0546,0.0715]
     zbl_b: Optional[list] = [3.20,1.10,0.102,0.958,1.28,1.14,1.69,5]
