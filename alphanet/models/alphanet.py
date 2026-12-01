@@ -99,9 +99,13 @@ class NeighborEmb(MessagePassing):
         self.hid_dim = hid_dim
         self.ln_emb = nn.LayerNorm(hid_dim, elementwise_affine=False)
 
-    def forward(self, z: Tensor, s: Tensor, edge_index: Tensor, embs: Tensor) -> Tensor:
+    def forward(self, z: Tensor, s: Tensor, edge_index: Tensor, embs: Tensor, use_fused_ops: bool = False) -> Tensor:
         s_neighbors = self.ln_emb(self.embedding(z))
-        s_neighbors = self.propagate(edge_index, x=s_neighbors, norm=embs)
+        if use_fused_ops and _fused_ops is not None and _fused_ops.supports(s_neighbors, embs):
+            direction = embs.new_ones((embs.shape[0], 1))
+            s_neighbors = _fused_ops.fused_gather_product(s_neighbors, embs, direction, edge_index).squeeze(1)
+        else:
+            s_neighbors = self.propagate(edge_index, x=s_neighbors, norm=embs)
         s = s + s_neighbors
         return s
 
@@ -120,8 +124,10 @@ class S_vector(MessagePassing):
             nn.LayerNorm(hid_dim, elementwise_affine=False),
             nn.SiLU())
 
-    def forward(self, s: Tensor, v: Tensor, edge_index: Tensor, emb: Tensor) -> Tensor:
+    def forward(self, s: Tensor, v: Tensor, edge_index: Tensor, emb: Tensor, use_fused_ops: bool = False) -> Tensor:
         s = self.lin1(s)
+        if use_fused_ops and _fused_ops is not None and _fused_ops.supports(s, v, emb):
+            return _fused_ops.fused_gather_product(s, emb, v.squeeze(-1), edge_index)
         emb = emb.unsqueeze(1) * v
         v = self.propagate(edge_index, x=s, norm=emb)
         return v.view(-1, 3, self.hid_dim)
@@ -244,7 +250,8 @@ class EquiMessagePassing(MessagePassing):
         weight: Tensor,
         edge_vector: Tensor,
         rope: Optional[Tensor] = None,
-        edge_mask: Optional[Tensor] = None
+        edge_mask: Optional[Tensor] = None,
+        inference_only: bool = False,
     ) -> Tuple[Tensor, Tensor, Tensor]:
         if rope is not None:
             # rope is a real tensor [N, hidden_channels]: first half cos(dx),
@@ -262,8 +269,12 @@ class EquiMessagePassing(MessagePassing):
         # The fused kernel implements the atan2 phase and treats edge_mask as a constant 0/1 mask,
         # so it is used only when neither continuity option is on.
         if (getattr(self, "use_fused_ops", False) and _fused_ops is not None
-                and not self.training and xh.is_cuda
-                and xh.dtype == torch.float32 and self.reduce_mode == "sum"
+                and not self.training and inference_only and self.reduce_mode == "sum"
+                and _fused_ops.supports(xh, vec, rbfh, edge_vector,
+                                       *self.scale.parameters(), *self.diagonal.parameters(),
+                                       self.kernel_real, self.kernel_imag, self.diachi1,
+                                       *self.dia.parameters(), *self.fc_mps.parameters())
+                and (edge_mask is None or _fused_ops.supports(edge_mask))
                 and not getattr(self, "smooth_angle", False)
                 and not getattr(self, "smooth_cutoff", False)):
             # Fused message+aggregate (inference): per-edge MPS contraction,
@@ -272,6 +283,17 @@ class EquiMessagePassing(MessagePassing):
             # no [E,3H] gathers or [E,3,H] message tensors are materialized.
             dx, dvec = _fused_ops.fused_equi_message(
                 self, xh, vec, rbfh, edge_vector, edge_index, edge_mask)
+        elif (getattr(self, "use_fused_ops", False) and _fused_ops is not None
+              and _fused_ops.supports(xh, vec, rbfh, edge_vector)
+              and (edge_mask is None or _fused_ops.supports(edge_mask))):
+            source, target = edge_index
+            x_edge = xh[:, :self.hidden_channels].index_select(0, source) * rbfh[:, :self.hidden_channels]
+            kernel = self._scalar_message(x_edge, rbfh)
+            scalar_message = torch.cat([kernel, x_edge], dim=-1)
+            if edge_mask is not None:
+                scalar_message = scalar_message * edge_mask
+            dx = scatter(scalar_message, target, dim=0, dim_size=xh.shape[0], reduce=self.reduce_mode)
+            dvec = _fused_ops.fused_vector_message(xh, vec, rbfh, edge_vector, edge_index, edge_mask)
         else:
             dx, dvec = self.propagate(
                 edge_index,
@@ -298,10 +320,7 @@ class EquiMessagePassing(MessagePassing):
 
         return dx, dy, dvec
 
-    def message(self, xh_j, vec_j, rbfh_ij, r_ij, edge_mask: Optional[Tensor] = None):
-        x, xh2, xh3 = torch.split(xh_j * rbfh_ij, self.hidden_channels, dim=-1)
-        xh2 = xh2 * self.inv_sqrt_3
-
+    def _scalar_message(self, x, rbfh_ij):
         # MPS contraction in real arithmetic (math-equivalent rewrite).
         # Original: conv[e,k] = sum_{j,l} cat([ones, phi])[e,j,l] * K[j,l,k]
         # with K = complex(kernel_real, kernel_imag)/sqrt(H/head) of shape
@@ -339,7 +358,12 @@ class EquiMessagePassing(MessagePassing):
         else:
             # angle(complex(fc(re), fc(im))) == atan2(fc(im), fc(re))
             kernel = torch.atan2(fi, fr)
+        return kernel
 
+    def message(self, xh_j, vec_j, rbfh_ij, r_ij, edge_mask: Optional[Tensor] = None):
+        x, xh2, xh3 = torch.split(xh_j * rbfh_ij, self.hidden_channels, dim=-1)
+        xh2 = xh2 * self.inv_sqrt_3
+        kernel = self._scalar_message(x, rbfh_ij)
         agg = torch.cat([kernel, x], dim=-1)
         vec = vec_j * xh2.unsqueeze(1) + xh3.unsqueeze(1) * r_ij.unsqueeze(2)
         vec = vec * self.inv_sqrt_h
@@ -441,10 +465,8 @@ class AlphaNet(nn.Module):
         self.compute_forces = config.compute_forces
         self.compute_stress = config.compute_stress
         
-        # Inference-only fused Triton kernels (fp32+CUDA). Off by default so
-        # training and TorchScript are untouched; AlphaNetCalculator enables
-        # it when the environment supports it.
-        self.use_fused_ops = False
+        # Same-dtype kernels; scalarization supports force/stress training.
+        self.use_fused_ops = bool(getattr(config, "use_fused_ops", False))
 
         self.z_emb_ln = nn.LayerNorm(config.hidden_channels, elementwise_affine=False)
         self.z_emb = Embedding(95, config.hidden_channels)
@@ -501,6 +523,7 @@ class AlphaNet(nn.Module):
                     smooth_cutoff=self.smooth_cutoff
                 )
             )
+            self.message_layers[-1].use_fused_ops = self.use_fused_ops
             self.FTEs.append(FTE(config.hidden_channels))
             
             kernel_real = torch.randn((config.hidden_channels, self.chi1, self.chi1))
@@ -562,7 +585,7 @@ class AlphaNet(nn.Module):
             rbounds = rbounds * edge_mask.squeeze(-1)
         radial_hidden = rbounds.unsqueeze(-1) * radial_hidden
 
-        s = self.neighbor_emb(z, z_emb, edge_index, radial_hidden)
+        s = self.neighbor_emb(z, z_emb, edge_index, radial_hidden, getattr(self, "use_fused_ops", False))
         vec = torch.zeros(s.size(0), 3, s.size(1), device=s.device)
         
         j = edge_index[0]
@@ -592,17 +615,17 @@ class AlphaNet(nn.Module):
         edge_vertical = torch.cross(edge_diff, edge_cross, dim=-1)
         edge_frame = torch.cat((edge_diff.unsqueeze(-1), edge_cross.unsqueeze(-1), edge_vertical.unsqueeze(-1)), dim=-1)
 
-        S_i_j = self.S_vector(s, edge_diff.unsqueeze(-1), edge_index, radial_hidden)
+        S_i_j = self.S_vector(s, edge_diff.unsqueeze(-1), edge_index, radial_hidden, getattr(self, "use_fused_ops", False))
         
         if (getattr(self, "use_fused_ops", False) and _fused_ops is not None
-                and not self.training
-                and edge_frame.is_cuda and edge_frame.dtype == torch.float32):
+                and _fused_ops.supports(S_i_j, edge_frame, *self.lin.parameters())):
             # Fused Triton kernel: frame projection + square + 3->H/4->1 MLP
             # entirely in registers — eliminates the two [E,H,H/4] hidden
             # blocks (the model's largest allocation) and their autograd
             # copies. Math-identical to the reference block below.
             scalar3, scalar4 = _fused_ops.fused_scalarization_mlp(
-                S_i_j, edge_frame, i, j, self.lin, self.hidden_channels)
+                S_i_j, edge_frame, i, j, self.lin, self.hidden_channels,
+                inference_only=(prefix != "train" and compute_forces))
         else:
             # Scalarization via bmm: out[e,f,h] = sum_d edge_frame[e,d,f] * S[e,d,h].
             # Math-equivalent to the broadcast+sum form but never materializes the
@@ -635,7 +658,9 @@ class AlphaNet(nn.Module):
         if smooth_cutoff:
             msg_weight = rbounds.unsqueeze(-1)
         for id, (message_layer, fte) in enumerate(zip(self.message_layers, self.FTEs)):
-            rope, ds, dvec = message_layer(s, vec, edge_index, radial_emb, edge_weight, edge_diff, rope, msg_weight)
+            rope, ds, dvec = message_layer(
+                s, vec, edge_index, radial_emb, edge_weight, edge_diff, rope, msg_weight,
+                inference_only=(prefix != "train" and (compute_forces or not torch.is_grad_enabled())))
 
             s = s + ds
             vec = vec + dvec
