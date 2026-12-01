@@ -89,6 +89,7 @@ class AlphaConfig(BaseSettings):
     has_norm_before_flag: bool = True
     has_norm_after_flag: bool = False
     reduce_mode: str = "sum"
+    use_fused_ops: bool = False
     # Continuity options (PyTorch model only; both change the functional form, so a model must be trained with them).
     # smooth_angle: use (cos, sin) of the message phase instead of atan2, which jumps by 2*pi across its branch cut.
     # smooth_cutoff: weight the messages and the local-frame mean by the cosine cutoff envelope, so that a neighbour
