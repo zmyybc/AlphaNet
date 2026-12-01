@@ -2,6 +2,12 @@
 
 This guide details the process for building LAMMPS with the Machine Learning Interatomic Potential (`ML-IAP`) package, enabled with Python bindings and KOKKOS acceleration for NVIDIA GPUs.
 
+## Compatibility and validation scope
+
+The same-dtype fused-operator measurements in [README](README.md) cover the PyTorch model and ASE calculator, not LAMMPS deployment. The operators do not fix ML-IAP Python API compatibility issues.
+
+Separate single-rank and two-rank validation against LAMMPS `stable_22Jul2025_update4` exposed pre-existing failures in both the baseline and PR #15: reading the write-only `MLIAPDataPy.eatoms` property and calling an unavailable `MLIAPDataPy.forward_exchange` method, respectively. These results do not establish whether the different commit used in this guide works. Validate energy/forces and MPI exchange with your exact LAMMPS build before production use; a successful checkpoint conversion alone is not a deployment test.
+
 ## Prerequisites
 * **Git** & **CMake**
 * **C++ Compiler** (compatible with your MPI/CUDA version)
