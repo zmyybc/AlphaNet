@@ -309,6 +309,8 @@ class AlphaNet_flax(nn.Module):
     
     def setup(self):
  
+        if getattr(self.config, "smooth_angle", False) or getattr(self.config, "smooth_cutoff", False):
+            raise NotImplementedError("smooth_angle / smooth_cutoff are implemented in the PyTorch model only")
         if self.config.dtype == "64": # <--- 修正
             self.dtype = jnp.float64
         else:
