@@ -6,6 +6,17 @@
 
 We present **AlphaNet**, a local frame-based equivariant model designed to tackle the challenges of achieving both accurate and efficient simulations for atomistic systems.  **AlphaNet** enhances computational efficiency and accuracy by leveraging the local geometric structures of atomic environments through the construction of equivariant local frames and learnable frame transitions. And inspired by Quantum Mechanics, AlphaNet **introduces efficient multi-body message passing by using contraction of matrix product states** rather than common 2-body message passing.  Notably, AlphaNet offers one of the best trade-offs between computational efficiency and accuracy among existing models. Moreover, AlphaNet exhibits scalability across a broad spectrum of system and dataset sizes, affirming its versatility.
 
+## News (2026-12-02)
+
+Two reviewed updates have been merged into the **`lammps` branch**:
+
+- [PR #15](https://github.com/zmyybc/AlphaNet/pull/15): opt-in `smooth_angle` and `smooth_cutoff` options for energy continuity. Both are disabled by default; enabling them changes the model's functional form and must match its training configuration.
+- [PR #16](https://github.com/zmyybc/AlphaNet/pull/16): same-dtype CUDA FP32 fused operators for energy/force/stress training and inference, with complete parameter gradients and double backward, preserving model formulas, architecture and checkpoint keys. CPU and FP64 retain the native path.
+
+On the tested OMA/RTX 4090 energy/force/stress training workloads, peak allocated memory fell by approximately **77%** and training steps were **1.41x-1.49x faster**. Gains depend on the workload; energy-only inference was slightly slower than the previous fused path.
+
+**These code changes are not yet part of this default `jax_and_zbl` branch.** See the [`lammps` README](https://github.com/zmyybc/AlphaNet/blob/lammps/README.md) for activation, reproducible tests/benchmarks and limitations, and the [LAMMPS guide](https://github.com/zmyybc/AlphaNet/blob/lammps/mliap_lammps.md) for deployment validation boundaries. PyTorch/ASE optimization results do not certify LAMMPS compatibility.
+
 ## News(26.7.26)
 We have an accelerated version using triton, see in the **lammps** branch and [the pr](https://github.com/zmyybc/AlphaNet/pull/13). 
 
