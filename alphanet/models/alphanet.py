@@ -151,7 +151,10 @@ class EquiMessagePassing(MessagePassing):
             has_norm_after_flag=False,
             complex_type=torch.complex64,
             reduce_mode='sum',
-            device=torch.device('cuda') if torch.cuda.is_available() else torch.device("cpu")
+            device=torch.device('cuda') if torch.cuda.is_available() else torch.device("cpu"),
+            *,
+            smooth_angle: bool = False,
+            smooth_cutoff: bool = False,
     ):
         super(EquiMessagePassing, self).__init__(aggr="add", node_dim=0)
 
@@ -160,6 +163,10 @@ class EquiMessagePassing(MessagePassing):
         self.reduce_mode = reduce_mode
         self.chi1 = chi1
         self.chi2 = chi2
+        # smooth_angle carries the message phase as (cos, sin), doubling its width
+        self.smooth_angle = smooth_angle
+        self.smooth_cutoff = smooth_cutoff
+        self.angle_dim = 2 * chi1 if smooth_angle else chi1
         self.head = head
         self.hidden_channels = hidden_channels
         self.hidden_channels_chi = hidden_channels_chi
@@ -189,14 +196,14 @@ class EquiMessagePassing(MessagePassing):
         self.has_norm_after_flag = has_norm_after_flag
 
         if self.has_norm_after_flag:
-            self.dx_layer_norm = nn.LayerNorm(self.chi1)
+            self.dx_layer_norm = nn.LayerNorm(self.angle_dim)
         if self.has_norm_before_flag:
-            self.dx_layer_norm = nn.LayerNorm(self.chi1 + self.hidden_channels)
+            self.dx_layer_norm = nn.LayerNorm(self.angle_dim + self.hidden_channels)
             
         self.dropout = nn.Dropout(p=0.5)
         self.diachi1 = torch.nn.Parameter(torch.randn((self.chi1), device=self.device))
         self.scale2 = nn.Sequential(
-            nn.Linear(self.chi1, hidden_channels // 2),
+            nn.Linear(self.angle_dim, hidden_channels // 2),
         )
 
         self.kernel_real = torch.nn.Parameter(torch.randn((self.head + 1, (self.hidden_channels_chi) // self.head, self.chi2)))
@@ -252,9 +259,13 @@ class EquiMessagePassing(MessagePassing):
         weight = self.dir_proj(weight)
         rbfh = rbfh * weight
 
+        # The fused kernel implements the atan2 phase and treats edge_mask as a constant 0/1 mask,
+        # so it is used only when neither continuity option is on.
         if (getattr(self, "use_fused_ops", False) and _fused_ops is not None
                 and not self.training and xh.is_cuda
-                and xh.dtype == torch.float32 and self.reduce_mode == "sum"):
+                and xh.dtype == torch.float32 and self.reduce_mode == "sum"
+                and not getattr(self, "smooth_angle", False)
+                and not getattr(self, "smooth_cutoff", False)):
             # Fused message+aggregate (inference): per-edge MPS contraction,
             # rank-1 dia, fc_mps, atan2 and the vector message all live in
             # one kernel that accumulates straight into the node outputs —
@@ -275,7 +286,7 @@ class EquiMessagePassing(MessagePassing):
         if self.has_norm_before_flag:
             dx = self.dx_layer_norm(dx)
 
-        dx, dy = torch.split(dx, [self.chi1, self.hidden_channels], dim=-1)
+        dx, dy = torch.split(dx, [getattr(self, "angle_dim", self.chi1), self.hidden_channels], dim=-1)
 
         if self.has_norm_after_flag:
             dx = self.dx_layer_norm(dx)
@@ -319,17 +330,24 @@ class EquiMessagePassing(MessagePassing):
         ker_r = (conv_r * a).sum(-1, keepdim=True) * u + conv_r.sum(-1, keepdim=True) * v
         ker_i = (conv_i * a).sum(-1, keepdim=True) * u + conv_i.sum(-1, keepdim=True) * v
 
-        # angle(complex(fc(re), fc(im))) == atan2(fc(im), fc(re))
-        kernel = torch.atan2(self.fc_mps(ker_i), self.fc_mps(ker_r))
+        fr = self.fc_mps(ker_r)
+        fi = self.fc_mps(ker_i)
+        if getattr(self, "smooth_angle", False):
+            # (cos, sin) of the phase: continuous where atan2 jumps by 2*pi (negative real axis)
+            inv_r = torch.rsqrt(fr * fr + fi * fi + 1e-12)
+            kernel = torch.cat([fr * inv_r, fi * inv_r], dim=-1)
+        else:
+            # angle(complex(fc(re), fc(im))) == atan2(fc(im), fc(re))
+            kernel = torch.atan2(fi, fr)
 
         agg = torch.cat([kernel, x], dim=-1)
         vec = vec_j * xh2.unsqueeze(1) + xh3.unsqueeze(1) * r_ij.unsqueeze(2)
         vec = vec * self.inv_sqrt_h
 
         if edge_mask is not None:
-            # Static-shape mode: rbf_proj/dir_proj/scale/fc_mps carry biases,
-            # so out-of-cutoff edges produce nonzero messages; zero them here
-            # (exactly reproduces the hard edge filtering).
+            # Per-edge message weight [E, 1]. Static-shape mode: rbf_proj/dir_proj/scale/fc_mps carry biases,
+            # so out-of-cutoff edges produce nonzero messages; the 0/1 mask zeroes them (exactly reproduces the
+            # hard edge filtering). With smooth_cutoff the weight is the cosine envelope (already masked).
             agg = agg * edge_mask
             vec = vec * edge_mask.unsqueeze(-1)
 
@@ -411,6 +429,12 @@ class AlphaNet(nn.Module):
         self.cutoff = config.cutoff
         self.readout = config.readout
         self.chi1 = config.main_chi1
+        # getattr: configs pickled before these options existed lack the fields
+        self.smooth_angle = bool(getattr(config, "smooth_angle", False))
+        self.smooth_cutoff = bool(getattr(config, "smooth_cutoff", False))
+        if self.smooth_cutoff and config.reduce_mode != "sum":
+            # with mean/min/max aggregation a zero-weight message still changes the result
+            raise ValueError("smooth_cutoff requires reduce_mode='sum'")
         
         self.use_sigmoid = config.use_sigmoid
         self.num_targets = config.output_dim if config.output_dim != 0 else 1
@@ -472,7 +496,9 @@ class AlphaNet(nn.Module):
                     hidden_channels_chi=config.hidden_channels_chi,
                     complex_type=self.complex_type,
                     device=device,
-                    reduce_mode=config.reduce_mode
+                    reduce_mode=config.reduce_mode,
+                    smooth_angle=self.smooth_angle,
+                    smooth_cutoff=self.smooth_cutoff
                 )
             )
             self.FTEs.append(FTE(config.hidden_channels))
@@ -544,7 +570,15 @@ class AlphaNet(nn.Module):
         edge_diff = vecs
         edge_diff = edge_diff / (dist.unsqueeze(1) + self.eps)
         
-        if edge_mask is not None:
+        smooth_cutoff = getattr(self, "smooth_cutoff", False)  # absent in models pickled before this option
+        if smooth_cutoff:
+            # Envelope-weighted mean (rbounds is already masked): a neighbour at the cutoff has zero weight,
+            # so the frames of the other edges change continuously as it enters or leaves the cutoff sphere.
+            w = rbounds.unsqueeze(-1)
+            vec_sum = scatter(vecs * w, i, dim=0, dim_size=s.size(0), reduce='sum')
+            w_sum = scatter(w, i, dim=0, dim_size=s.size(0), reduce='sum').clamp(min=self.eps)
+            edge_vec_mean = vec_sum / w_sum
+        elif edge_mask is not None:
             # Masked mean over valid edges only — skin edges must not pollute
             # the local frames. dim_size is passed explicitly so no GPU->CPU
             # sync happens (CUDA-graph capturable); rows beyond max(i) are
@@ -554,8 +588,8 @@ class AlphaNet(nn.Module):
             edge_vec_mean = vec_sum / vec_cnt
         else:
             edge_vec_mean = scatter(vecs, i, reduce='mean', dim=0)
-        edge_cross = torch.cross(vecs, edge_vec_mean[i])
-        edge_vertical = torch.cross(edge_diff, edge_cross)
+        edge_cross = torch.cross(vecs, edge_vec_mean[i], dim=-1)
+        edge_vertical = torch.cross(edge_diff, edge_cross, dim=-1)
         edge_frame = torch.cat((edge_diff.unsqueeze(-1), edge_cross.unsqueeze(-1), edge_vertical.unsqueeze(-1)), dim=-1)
 
         S_i_j = self.S_vector(s, edge_diff.unsqueeze(-1), edge_index, radial_hidden)
@@ -597,8 +631,11 @@ class AlphaNet(nn.Module):
         q_real, q_imag = torch.split(quantum, self.chi1, dim=-1)
 
         rope: Optional[Tensor] = None
+        msg_weight: Optional[Tensor] = edge_mask
+        if smooth_cutoff:
+            msg_weight = rbounds.unsqueeze(-1)
         for id, (message_layer, fte) in enumerate(zip(self.message_layers, self.FTEs)):
-            rope, ds, dvec = message_layer(s, vec, edge_index, radial_emb, edge_weight, edge_diff, rope, edge_mask)
+            rope, ds, dvec = message_layer(s, vec, edge_index, radial_emb, edge_weight, edge_diff, rope, msg_weight)
 
             s = s + ds
             vec = vec + dvec
