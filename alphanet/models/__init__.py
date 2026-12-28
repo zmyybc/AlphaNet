@@ -1,2 +1,1 @@
-from .alphanet import AlphaNet
-#from .alpha_flax import AlphaNet_flax
+"""AlphaNet model implementations. Import optional JAX backends explicitly."""

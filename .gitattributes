@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+# Blank context lines in unified diffs require a single leading space.
+*.patch text eol=lf whitespace=-blank-at-eol

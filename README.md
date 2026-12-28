@@ -1,270 +1,91 @@
-<p>
-  <img src="./old_README/logo.png" alt="Your Project Logo" width="60" height="auto">
-</p>
+<img src="docs/logo.png" alt="AlphaNet" width="76">
 
 # AlphaNet
 
-We present **AlphaNet**, a local frame-based equivariant model designed to tackle the challenges of achieving both accurate and efficient simulations for atomistic systems.  **AlphaNet** enhances computational efficiency and accuracy by leveraging the local geometric structures of atomic environments through the construction of equivariant local frames and learnable frame transitions. And inspired by Quantum Mechanics, AlphaNet **introduces efficient multi-body message passing by using contraction of matrix product states** rather than common 2-body message passing.  Notably, AlphaNet offers one of the best trade-offs between computational efficiency and accuracy among existing models. Moreover, AlphaNet exhibits scalability across a broad spectrum of system and dataset sizes, affirming its versatility.
+[Paper](https://www.nature.com/articles/s41524-025-01817-w) · [Documentation](docs/README.md) · [Model status](docs/MODEL_CARDS.md) · [LAMMPS](mliap_lammps.md) · [中文快速上手](docs/quickstart.zh-CN.md)
 
-## News (2026-12-02)
+AlphaNet is a local-frame equivariant interatomic potential. It builds a local frame from atomic environments and uses matrix product state contractions to exchange many-body information. A scalar energy supplies forces and stress through differentiation.
 
-Two reviewed updates have been merged into the **`lammps` branch**:
+This checkout contains the smooth scalar model, training and export tools, ASE and JAX inference, and LAMMPS integration. **The new pretrained weights are pending.** Use a local checkpoint or run the copper example below. `alpha-download --list` shows which files are available.
 
-- [PR #15](https://github.com/zmyybc/AlphaNet/pull/15): opt-in `smooth_angle` and `smooth_cutoff` options for energy continuity. Both are disabled by default; enabling them changes the model's functional form and must match its training configuration.
-- [PR #16](https://github.com/zmyybc/AlphaNet/pull/16): same-dtype CUDA FP32 fused operators for energy/force/stress training and inference, with complete parameter gradients and double backward, preserving model formulas, architecture and checkpoint keys. CPU and FP64 retain the native path.
+## Install
 
-On the tested OMA/RTX 4090 energy/force/stress training workloads, peak allocated memory fell by approximately **77%** and training steps were **1.41x-1.49x faster**. Gains depend on the workload; energy-only inference was slightly slower than the previous fused path.
+Use Python 3.10 or later. Install the PyTorch build suitable for your hardware. From a clean checkout, these commands train a small model on CPU and run inference without downloading pretrained weights.
 
-**These code changes are not yet part of this default `jax_and_zbl` branch.** See the [`lammps` README](https://github.com/zmyybc/AlphaNet/blob/lammps/README.md) for activation, reproducible tests/benchmarks and limitations, and the [LAMMPS guide](https://github.com/zmyybc/AlphaNet/blob/lammps/mliap_lammps.md) for deployment validation boundaries. PyTorch/ASE optimization results do not certify LAMMPS compatibility.
-
-## News(26.7.26)
-We have an accelerated version using triton, see in the **lammps** branch and [the pr](https://github.com/zmyybc/AlphaNet/pull/13). 
-
-If you intend to use AlphaNet in LAMMPS, please switch to the **lammps** branch, we are actively working on merging them into the main branch:
 ```bash
-   git clone https://github.com/zmyybc/AlphaNet.git
-   git checkout lammps 
-   ```
-
-## Update Log (v0.1.2)
-
-### Major Changes
-
-1. **Added new 2 pretrained models**
-   - Provide a pretrained model for materials: **AlphaNet-MATPES-r2scan** and our first pretrained model for catlysis: **AlphaNet-AQCAT25**, see them in the [pretrained](./pretrained) folder.
-   - Users can **convert the checkpoint trained in torch to our JAX model**
-   
-2. **Fixed some bugs**
-   - Support non-periodic boundary conditions in our ase calculator.
-   - Fixed errors in float64
-     
-
-## Installation Guide
-
-### Installation Steps
-
-1. **Create a Conda Environment**
-
-   Open your terminal or command prompt and run:
-
-   ```bash
-   conda create -n alphanet_env python=3.8 #or later version
-   ```
-
-2. **Activate the Environment**
-
-   ```bash
-   conda activate alphanet_env
-   ```
-
-3. **Install Required Packages**
-
-   Navigate to your desired installation directory and run:
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Clone the Repository**
-
-   ```bash
-   git clone https://github.com/zmyybc/AlphaNet.git
-   ```
-
-5. **Install AlphaNet**
-
-   Navigate into the cloned repository and install AlphaNet in editable mode:
-
-   ```bash
-   cd AlphaNet
-   pip install -e .
-   ```
-
-   This allows you to make changes to the codebase and have them reflected without reinstalling the package.
-
-
-## 💡 Key Tips for AlphaNet Training
-
----
-
-### 🚨 Training Settings
-
-* **Gradient Clipping:**
-    * If you train AlphaNet in your own code, it is **important to turn on gradient clipping**.
-
-* **Weight Decay:**
-    * Currently, please set **weight decay to $0$**.
-
----
-
-### 📉 Loss Weight Adjustment Strategy
-
-The setting for loss weights depends on the **standard deviation (std) of energy per atom** in your dataset.
-
-| Data Type | Std of Energy per Atom | Recommendation | Initial Custom Settings |
-| :--- | :--- | :--- | :--- |
-| **Common (e.g., VASP)** | Below $1 \times 10^3$ (or slightly larger) | Use **default settings**. | N/A |
-| **Large Fluctuations (e.g., Gaussian, CP2K)** | Large | **Manual Adjustment** | **Energy Weight:** $0.1$ |
-| | | | **Forces Weight:** $100$ |
-
-#### **Dynamic Adjustment Workflow (For Large Std Data)**
-
-1.  **Initial Phase:** Set the Energy:Forces weight ratio to **$0.1:100$** and use a learning rate of **$1 \times 10^{-4}$**.
-2.  **Monitor:** Watch for the loss to start decreasing.
-3.  **Adjust:** Once the loss goes down, you should **manually and gradually**:
-        * Cut down the **learning rate**.
-        * Increase the weight of **energy**.
-
-> ℹ️ **Note:** We are actively working on implementing this dynamic adjustment automatically in future updates.
-
----
-
-## Quick Start
-
-### Basic Usage
-
-The settings are put into a config file, you can see the json files provided as example, or see comments in `alphanet/config.py` for some help. 
-
-In this version, you can set **"zbl" in the "model" field to true to enable ZBL potential**.
-
-Our code is based on pytorch-lightning, and in this version we provide command line interaction, which makes AlphaNet easier to use. However if you are already familar with python and torch, which is not that hard, it would be great to use the model in a torch way and do further exploration. 
-
-
-In all there are 3 commands:
-1. Train a model:
-
-```bash 
-alpha-train example.json # use --help to see more functions, like multi-gpu training resuming from ckpt...
-```
-2. Convert from lightning ckpt to state_dict ckpt:
-```bash 
-alpha-conv -i in.ckpt -o out.ckpt # use --help to see more functions
-```
-3. Evaluate a model and draw diagonal plot:
-```bash 
-alpha-eval -c example.json -m /path/to/ckpt # use --help to see more functions
-```
-The functions above can also be used in a script way like previous version, see `old_README`.
-
-### Make dataset
-To prepare the training dataset in format of pickle, you can use:
-
-1. from deepmd:
-
-```bash 
-python scripts/dp2pic_batch.py
+python -m pip install torch
+python -m pip install -e ".[train]"
+python examples/make_dataset.py
+alpha-train examples/config_basic.json --num_devices 0
+alpha-freeze -m runs/basic/last.ckpt -o runs/cu.safetensors
+python examples/quickstart.py
 ```
 
-2. from extxyz:
+The [dataset generator](examples/make_dataset.py) produces 12 distorted copper cells with ASE EMT labels. The [example](examples/config_basic.json) uses eight training structures. Treat its predictions as a check of the workflow. For a periodic crystal and a model covering its elements, follow [inference](docs/inference.md).
 
-```bash 
-python scripts/xyz2pic.py
+## Smooth energy and forces
+
+The supplied training configurations use a scalar phase continuation with a half-width of 0.5 rad and flat joins at the radial cutoff. Second, third and fourth angular moments add a rotationally invariant energy. Each coefficient is **0.02 eV/Å²**. These terms share a single sum over neighbors and add no learned tensors. Forces and stress follow from the same total energy.
+
+The [smoothness derivation](docs/phase.md) assumes real arithmetic, fixed composition, distinct nuclei, a regular periodic cell, complete neighborhoods and evaluation mode. Use native double precision to check derivatives. Always validate the potential on representative structures. [Harmonic response](docs/phonons.md) and [elastic response](docs/phonons.md#check-homogeneous-strain-separately) test additional properties.
+
+## Resume or convert a model
+
+Keep the original checkpoint. For a compatible scalar model with smooth radial cutoff, export the new energy function with the same learned tensors.
+
+```bash
+alpha-freeze -m runs/scalar.safetensors -o runs/smooth.safetensors \
+  --smooth-cutoff --phase-width 0.5 --cinf \
+  --moment-strength 0.02 --moment-l3 0.02 --moment-l4 0.02
 ```
 
-So if you work in AlphaNet directory, the dataset should be organized as:
-```
-AlphaNet/
-├── input.json
-└── dataset/
-    ├── my_dataset_1/ #This is your self-decided name, which should also written in your json file
-    │   ├── raw/
-    │   └── processed/ # would appear after you first run training, when you need to change the dataset, you should remove it
-    ├── my_dataset_2/ #This is your self-decided name, which should also written in your json file
-    │   ├── raw/
-    │   └── processed/
-    └── custom_dataset/#This is your self-decided name, which should also written in your json file
-        ├── raw/
-        └── processed/
-```
-There is also an ase calculator, you can use it in jax or torch in this:
+To carry optimizer state, global step and schedule through the switch, see the [one-time migration](docs/training.md#switch-a-scalar-checkpoint-to-the-continuous-phase) for full Lightning checkpoints. Ordinary resume checks that model settings match.
 
-```python 
-from alphanet.infer.calc import AlphaNetCalculator
-from alphanet.infer.new_haiku import AlphaNetCalculator #JAX version
-from alphanet.config import All_Config
+## Predict from a structure file
+
+Evaluate any ASE-readable trajectory with a compatible local checkpoint. This example uses the Cu model created above.
+
+```bash
+python -c "from ase.build import bulk; from ase.io import write; write('copper.extxyz', bulk('Cu', 'fcc', a=3.61, cubic=True))"
+alpha-predict copper.extxyz --checkpoint runs/cu.safetensors -o predicted.extxyz
+alpha-eval -c examples/config_basic.json -m runs/cu.safetensors --device cpu --output-dir runs/eval
+```
+
+## Calculate energy, forces and stress
+
+```python
 from ase.build import bulk
-# example usage
-atoms = bulk('Cu', 'fcc', a=3.6, cubic=True)
+from alphanet.infer.calc import AlphaNetCalculator
 
-calculator = AlphaNetCalculator(
-        ckpt_path='./alex_0410.ckpt',#./pretrained/OMA/haiku/haiku_params.pkl haiku ckpt
-        device = 'cuda',
-        precision = '32',
-        config=All_Config().from_json('./pretrained/OMA/oma.json'),
-)
-
-atoms.calc = calculator
+atoms = bulk("Cu", "fcc", a=3.61, cubic=True)
+atoms.rattle(0.02, seed=4)
+atoms.calc = AlphaNetCalculator("runs/cu.safetensors", precision="64")
 print(atoms.get_potential_energy())
-
+print(atoms.get_forces())
 ```
 
-### Using AlphaNet in JAX
-1. Installation
-   ```bash
-   pip install -U --pre jax jaxlib "jax-cuda12-plugin[with-cuda]" jax-cuda12-pjrt -i https://us-python.pkg.dev/ml-oss-artifacts-published/jax/simple/
-   ```
-   This is just for reference. JAX installation may be tricky, please get more information in [JAX](https://docs.jax.dev/en/latest/installation.html) and its github issues.
+With a stress-trained model, `atoms.get_stress()` returns ASE Voigt components in eV/Å³. The [advanced example](examples/config_advanced.json) includes stress supervision.
 
-   Currently I suggest **version>=0.4 <=0.4.10 or >=0.4.30 <=0.5 or ==0.6.2**  
+## Run LAMMPS
 
-   Install flax and haiku
-   ```bash
-   pip install matscipy
-   pip install flax
-   pip install -U dm-haiku
-   ```
+For large cells, the single-GPU engine partitions the graph and includes the message-passing neighborhood of every owned atom. Each site uses the full AlphaNet potential. The [LAMMPS guide](mliap_lammps.md) covers ML-IAP, Kokkos, the external force interface and memory controls. The [benchmark guide](docs/benchmarks.md) explains how to check accuracy and memory use before increasing the system size.
 
-2. Converted checkpoints:
-   
-   See pretrained directory
+| Task | Start here |
+| --- | --- |
+| Install CPU, CUDA, training or JAX extras | [Installation](docs/installation.md) |
+| Prepare data, resume, export and evaluate | [Training](docs/training.md) |
+| Use ASE, JAX or TorchScript | [Inference](docs/inference.md) |
+| Scan CO adsorption with a local surface potential | [CO on Pt(111)](docs/inference.md#co-on-pt111) |
+| Compute phonons, elastic constants or thermal transport | [Phonons](docs/phonons.md) |
+| Run regression tests | [Contributing](CONTRIBUTING.md) |
 
-3. Convert a self-trained ckpt
-   
-   First from torch to flax:
-   ```bash
-   python scripts/conv_pt2flax.py #need to modify the path in it.
-   ```
-   Then from flax to haiku:
+## Development and citation
 
-   ```bash
-   python scripts/flax2haiku.py #need to modify the path in it.
-   ```
-     
-4. Performance:
-   
-   The output (energy forces stress) difference from torch model would below 0.001. I ran speed tests on a 4090 GPU, system size from 4 to 300, and get a **2.5x to 3x** speed up.
+The code is distributed under [GNU GPL v3](LICENSE). Data and any supplied models have their own [attribution and use conditions](docs/MODEL_CARDS.md).
 
-   Please note jax model need to be compiled first, so the first run could take a few seconds or minutes, but would be pretty fast after that.
+If you use AlphaNet, cite [Yin et al., npj Computational Materials 11, 332 (2025)](https://doi.org/10.1038/s41524-025-01817-w) and the data sources for the weights you used.
 
-## Self-made dataset
-
-
-
-[The Zeolite Dataset](https://doi.org/10.6084/m9.figshare.27800211)
-
-
-## Pretrained Models
-
-Current pretrained models:
-
-For materials:
-- [AlphaNet-MPtrj-v1](pretrained/MPtrj): A model trained on the MpTrj dataset.
-- [AlphaNet-oma-v1](pretrained/OMA): A model trained on the OMAT24 dataset, and finetuned on sALEX+MPtrj.
-- [AlphaNet-MATPES-r2scan](pretrained/MATPES): A model trained on the MATPES-r2scan dataset.
-
-For surfaces adsorbtion and reactions:
-- [AlphaNet-AQCAT25](pretrained/AQCAT25): A model trained on the AQCAT25 dataset.
-
-## License
-
-This project is licensed under the GNU License - see the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-We thank all contributors and the community for their support. Please open an issue or disscusion  if there are any problems. 
-
-## Citation
-```bash
+```bibtex
 @article{yin2025alphanet,
   title={{AlphaNet}: scaling up local-frame-based neural network interatomic potentials},
   author={Yin, Bangchen and Wang, Jiaao and Du, Weitao and Wang, Pengbo and Ying, Penghua and Jia, Haojun and Zhang, Zisheng and Du, Yuanqi and Gomes, Carla and Duan, Chenru and Henkelman, Graeme and Xiao, Hai},
@@ -273,19 +94,6 @@ We thank all contributors and the community for their support. Please open an is
   number={1},
   pages={332},
   year={2025},
-  publisher={Nature Portfolio}
+  doi={10.1038/s41524-025-01817-w}
 }
 ```
-
-
-
-
-
-
-
-
-
-
-
-
-

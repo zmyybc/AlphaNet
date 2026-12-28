@@ -1,38 +1,20 @@
-import torch
-import os
-from alphanet.models.model import AlphaNetWrapper
-from alphanet.config import All_Config
+"""Trace a CPU TorchScript graph for single-structure energies and derivatives."""
+
+import argparse
+
+from alphanet.infer.torchscript import export_graph
+
 
 def freeze_and_save_model(config_path, checkpoint_path, save_path):
-    """
-    Freeze and save a PyTorch model.
-    
-    Args:
-        config_path (str): Path to the JSON configuration file.
-        checkpoint_path (str): Path to the model checkpoint file.
-        save_path (str): Path to save the frozen model.
-    """
-    # Load configuration
-    config = All_Config().from_json(config_path)
-    
-    # Initialize model
-    model = AlphaNetWrapper(config.model)
-    
-    # Load checkpoint
-    ckpt = torch.load(checkpoint_path, map_location=torch.device('cuda'))
-    model.load_state_dict(ckpt, strict=False)
-    
-    # Freeze and optimize model
-    frozen_model = torch.jit.optimize_for_inference(torch.jit.script(model.eval()))
-    
-    # Save the frozen model
-    frozen_model.save(save_path)
-    print(f"Model saved to {save_path}")
+    return export_graph(checkpoint_path, save_path, config_path)
 
-# Example usage
+
 if __name__ == "__main__":
-    config_path = "water.json"
-    checkpoint_path = "water.ckpt"
-    save_path = "water.pt"
-    
-    freeze_and_save_model(config_path, checkpoint_path, save_path)
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--config", "-c")
+    p.add_argument("--checkpoint", "-m", required=True)
+    p.add_argument("--output", "-o", required=True)
+    p.add_argument("--phase-width", type=float, help="Optional scalar phase half-width in radians")
+    p.add_argument("--force", action="store_true")
+    a = p.parse_args()
+    print(export_graph(a.checkpoint, a.output, a.config, overwrite=a.force, phase_width=a.phase_width))

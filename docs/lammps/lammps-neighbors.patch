@@ -1,0 +1,53 @@
+--- a/src/ML-IAP/mliap_data.cpp
++++ b/src/ML-IAP/mliap_data.cpp
+@@ -228,7 +228,6 @@
+     memory->grow(ielems, natomneigh, "MLIAPData:ielems");
+     memory->grow(itypes, natomneigh, "MLIAPData:itypes");
+     memory->grow(numneighs, natomneigh, "MLIAPData:numneighs");
+-    memory->grow(lmp_firstneigh, natomneigh, nneigh_max, "MLIAPData:lmp_firstneigh");
+     natomneigh_max = natomneigh;
+   }
+ 
+@@ -240,7 +239,7 @@
+   double **x = atom->x;
+   int *type = atom->type;
+ 
+-  int nneigh = 0;
++  int nneigh = 0, width = 1;
+   for (int ii = 0; ii < natomneigh; ii++) {
+     const int i = ilist[ii];
+ 
+@@ -265,13 +264,20 @@
+       const int jelem = map[jtype];
+       if (rsq < descriptor->cutsq[ielem][jelem]) ninside++;
+     }
++    if (ninside > width) width = ninside;
++    if (ninside > 2147483647 - nneigh)
++      error->all(FLERR, "ML-IAP directed pair count exceeds int capacity");
+     nneigh += ninside;
+   }
++
++  // Each row stores only its own neighbors. The maximum can change
++  // independently of the total pair count or number of centers.
++  if (natomneigh > 0)
++    memory->grow(lmp_firstneigh, natomneigh, width, "MLIAPData:lmp_firstneigh");
+ 
+   if (nneigh_max < nneigh) {
+     memory->grow(pair_i, nneigh, "MLIAPData:pair_i");
+     memory->grow(jatoms, nneigh, "MLIAPData:jatoms");
+-    memory->grow(lmp_firstneigh, natomneigh, nneigh, "MLIAPData:lmp_firstneigh");
+     memory->grow(jelems, nneigh, "MLIAPData:jelems");
+     memory->grow(rij, nneigh, 3, "MLIAPData:rij");
+     if (gradgradflag == 0) memory->grow(graddesc, nneigh, ndescriptors, 3, "MLIAPData:graddesc");
+@@ -305,7 +311,10 @@
+   bytes += (double) nneigh_max * sizeof(int);                     // pair_i
+   bytes += (double) nneigh_max * sizeof(int);                     // jatoms
+   bytes += (double) nneigh_max * sizeof(int);                     // jelems
+-  bytes += (double) nneigh_max * natomneigh_max * sizeof(int);    // lmp_firstneigh
++  if (natomneigh > 0 && lmp_firstneigh) {
++    const auto width = natomneigh > 1 ? lmp_firstneigh[1]-lmp_firstneigh[0] : nneigh_max;
++    bytes += (double) natomneigh * (width * sizeof(int) + sizeof(int *));
++  }
+   bytes += (double) nneigh_max * 3 * sizeof(double);              // rij"
+ 
+   if (gradgradflag == 0)
