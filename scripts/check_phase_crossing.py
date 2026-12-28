@@ -14,6 +14,7 @@ import numpy as np
 import torch
 from validate_release import structure
 
+from alphanet._files import same_input
 from alphanet.checkpoints import load_model
 from alphanet.models.phase import continued_phase
 from alphanet.pretrained import MODELS, local_model
@@ -146,11 +147,11 @@ def main():
     result = {}
     for name in args.models:
         path = local_model(name, args.directory)
-        if args.output.resolve() == Path(path).resolve():
+        if same_input(args.output, path):
             parser.error("Use an output file different from the weights")
         model, cfg = load_model(path, device="cpu", precision="64")
         if not cfg.cinf:
-            raise ValueError("Expected a C∞ release model")
+            raise ValueError("Expected a local C∞ model")
         model.eval().requires_grad_(False)
         model.model.use_fused_ops = False
         for layer in model.model.message_layers:

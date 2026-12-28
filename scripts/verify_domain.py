@@ -17,7 +17,7 @@ import time
 import numpy as np
 import torch
 from ase.build import bulk
-from benchmark_ops import make_model
+from benchmark_ops import check_report, make_model
 from scipy.sparse import csr_matrix
 from scipy.spatial import cKDTree
 from torch import nn
@@ -187,6 +187,7 @@ def main():
     parser.add_argument("--repeat", type=int, default=108, help="Without --input")
     parser.add_argument("--lattice", type=float, default=5.435, help="Without --input")
     a = parser.parse_args()
+    check_report(parser, a.output, a.input)
     if a.tile < 1 or (not a.cpu and not torch.cuda.is_available()):
         parser.error("Use --cpu or one visible CUDA GPU, and a positive tile size")
     samples = {}

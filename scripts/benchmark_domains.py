@@ -1,4 +1,4 @@
-"""One-rank LAMMPS NVE on rattled Si using the downloaded OMat24 potential.
+"""One-rank LAMMPS NVE on rattled Si using a local OMat24 checkpoint.
 
 Choose a preset for fix external. Use --repeat 3 for a small native comparison
 and --repeat 108 for 10,077,696 atoms. The separate ML-IAP route may require
@@ -18,7 +18,7 @@ import torch
 from ase import Atoms
 from ase.build import bulk
 from bench_mliap_edges import wrapper
-from benchmark_ops import checkpoint_digest, checkpoint_path
+from benchmark_ops import check_report, checkpoint_digest, checkpoint_path
 from mpi4py import MPI
 
 from alphanet.infer._accelerated.lammps_host import HostPotential
@@ -293,6 +293,7 @@ def main():
         help="Optional PyTorch caching allocator limit. Excludes other CUDA allocations.",
     )
     a = p.parse_args()
+    check_report(p, a.output, a.save_reference, a.save_first, a.save_last, a.compare_reference)
     if a.preset:
         apply_preset(a, p)
     else:

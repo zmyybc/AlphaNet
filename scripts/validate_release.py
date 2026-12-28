@@ -1,6 +1,7 @@
 """Verify local model files and compare independent inference paths.
 
-Run alpha-download for the desired files first, or request --download.
+Supply local inference files under --directory. See docs/MODEL_CARDS.md.
+Use --download only for entries listed as available by alpha-download --list.
 Reported errors compare implementations on the same geometry, without
 implying accuracy on chemical observables.
 """
@@ -13,6 +14,7 @@ import numpy as np
 import torch
 from ase.build import add_adsorbate, bulk, fcc111, molecule
 
+from alphanet._files import same_input
 from alphanet.checkpoints import load_model
 from alphanet.infer.calc import AlphaNetCalculator
 from alphanet.pretrained import MODELS, RELEASE, _digest, download_model, local_model
@@ -236,7 +238,9 @@ def main():
     p.add_argument("--directory", type=Path, default=Path("weights"))
     p.add_argument("--models", nargs="+", choices=sorted(MODELS), default=sorted(MODELS))
     p.add_argument(
-        "--download", action="store_true", help="Fetch missing files. AQCat25 is CC BY-NC-SA 4.0."
+        "--download",
+        action="store_true",
+        help="Fetch published files only. AQCat25 is CC BY-NC-SA 4.0.",
     )
     p.add_argument("--phase-width", type=float, help="Optional scalar phase half-width in radians")
     p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
@@ -253,6 +257,8 @@ def main():
     )
     p.add_argument("--output", type=Path)
     args = p.parse_args()
+    if same_input(args.output, *(args.directory / info["filename"] for info in MODELS.values())):
+        p.error("Use a report path different from the local checkpoints")
     if args.domains and args.device != "cuda":
         p.error("--domains requires --device cuda")
     if args.device == "cuda" and not torch.cuda.is_available():

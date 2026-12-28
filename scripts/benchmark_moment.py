@@ -19,6 +19,7 @@ from ase.build import bulk, fcc111
 from ase.data import atomic_masses
 from matscipy.neighbours import neighbour_list
 
+from alphanet._files import same_input
 from alphanet.infer.domains import DomainPotential, DomainSettings
 from alphanet.models.moment import torch_moment
 from alphanet.pretrained import local_model
@@ -121,7 +122,7 @@ def benchmark(args):
     torch.set_float32_matmul_precision("highest")
     atoms, name, temp = structures(args.case)
     path = Path(local_model(name, args.directory))
-    if args.output.resolve() == path.resolve():
+    if same_input(args.output, path):
         raise ValueError("Choose a separate output file")
     systems = []
     try:

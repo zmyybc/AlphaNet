@@ -16,7 +16,7 @@ import numpy as np
 import torch
 from ase.build import bulk
 from bench_mliap_edges import outputs, wrapper
-from benchmark_ops import checkpoint_digest, make_model
+from benchmark_ops import check_report, checkpoint_digest, make_model
 from matscipy.neighbours import neighbour_list
 from mpi4py import MPI
 
@@ -77,6 +77,7 @@ def main():
     p.add_argument("--screen", action="store_true")
     p.add_argument("--share-gpu", action="store_true", help="MPI correctness only, ranks share one GPU")
     a = p.parse_args()
+    check_report(p, a.output)
     comm = MPI.COMM_WORLD
     rank, size = comm.rank, comm.size
     if size > 1 and a.io == "local":
