@@ -14,6 +14,7 @@ import torch
 from safetensors.torch import load_file
 from validate_release import structure
 
+from alphanet._files import same_input
 from alphanet.checkpoints import export_model, load_model
 from alphanet.pretrained import MODELS, _digest, local_model
 
@@ -101,6 +102,8 @@ def main():
     p.add_argument("--phase-width", type=float, default=0.5)
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
+    if same_input(args.output, *(args.directory / info["filename"] for info in MODELS.values())):
+        p.error("Use a report path different from the local checkpoints")
     if not args.phase_width > 0:
         p.error("Use a positive phase width")
     torch.set_num_threads(1)

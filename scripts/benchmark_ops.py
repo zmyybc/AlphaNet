@@ -19,6 +19,7 @@ ROOT = pathlib.Path(
     os.environ.get("ALPHANET_BENCH_ROOT", pathlib.Path(__file__).resolve().parents[1])
 ).resolve()
 sys.path.insert(0, str(ROOT))
+from alphanet._files import same_input
 from alphanet.config import AlphaConfig
 from alphanet.infer.calc import AlphaNetCalculator
 from alphanet.models.graph import build_neighbor_topology, graph_from_neighbor_topology
@@ -33,12 +34,21 @@ def precision(dtype):
     torch.set_num_threads(2)
 
 
-def checkpoint_path():
+def _configured_path():
     from alphanet.pretrained import MODELS
 
-    path = pathlib.Path(
+    return pathlib.Path(
         os.environ.get("ALPHANET_CHECKPOINT", ROOT / "weights" / MODELS["omat24"]["filename"])
     )
+
+
+def check_report(parser, output, *inputs):
+    if same_input(output, _configured_path(), *inputs):
+        parser.error("Choose a report path different from every input file")
+
+
+def checkpoint_path():
+    path = _configured_path()
     if not path.is_file():
         raise FileNotFoundError(
             f"{path} is missing. Set ALPHANET_CHECKPOINT to a compatible local model."
@@ -147,6 +157,7 @@ def main():
     p.add_argument("--profile", action="store_true")
     p.add_argument("--output", type=pathlib.Path)
     args = p.parse_args()
+    check_report(p, args.output)
     if args.iterations < 1 or args.warmup < 0 or args.repeat < 1 or args.batch < 1:
         p.error("iterations/repeat/batch must be positive; warmup must be nonnegative")
     if args.graph and args.mode != "ase":

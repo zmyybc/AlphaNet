@@ -19,6 +19,7 @@ import torch
 from ase import units
 from ase.build import bulk
 from bench_mliap_edges import outputs, wrapper
+from benchmark_ops import check_report
 from matscipy.neighbours import neighbour_list
 
 CASES = {
@@ -194,6 +195,7 @@ def main():
     p.add_argument("--seed", type=int, default=4)
     p.add_argument("--output", type=pathlib.Path)
     args = p.parse_args()
+    check_report(p, args.output)
     if args.block < 1 or args.steps < 1:
         p.error("Positive block and at least one NVE step required")
     if not isinstance(args.options, dict) or "block" in args.options:

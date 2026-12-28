@@ -15,7 +15,7 @@ from ase.build import bulk
 from matscipy.neighbours import neighbour_list
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from benchmark_ops import make_model
+from benchmark_ops import check_report, make_model
 
 from alphanet.infer.lammps_mliap_alphanet import AlphaNetEdgeForcesWrapper
 
@@ -25,6 +25,7 @@ def main():
     p.add_argument("--phase-width", type=float, help="Optional scalar phase half-width in radians")
     p.add_argument("--output", type=pathlib.Path, required=True)
     a = p.parse_args()
+    check_report(p, a.output)
     m, _ = make_model(dtype="64", device="cpu", phase_width=a.phase_width)
     w = AlphaNetEdgeForcesWrapper(m.model).eval().double().requires_grad_(False)
     w.complex_type = torch.complex128

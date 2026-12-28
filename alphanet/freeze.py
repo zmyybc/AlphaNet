@@ -5,6 +5,7 @@ from pathlib import Path
 import click
 import torch
 
+from alphanet._files import atomic_output, same_input
 from alphanet.checkpoints import export_model, load_model
 
 
@@ -58,7 +59,7 @@ def freeze_model(
     verbose,
 ):
     """Drop training state and export a .safetensors file or a .pt tensor bundle."""
-    if output.resolve() == Path(checkpoint).resolve():
+    if same_input(output, checkpoint, config):
         raise click.ClickException("Use an output different from the training checkpoint")
     if output.exists() and not force:
         raise click.ClickException(f"{output} already exists. Use --force to overwrite.")
@@ -80,11 +81,14 @@ def freeze_model(
             export_model(checkpoint, output, config, overwrite=force, **overrides)
         elif output.suffix == ".pt":
             model, cfg = load_model(checkpoint, config, device=device, **overrides)
-            output.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(
-                {"model": model.cpu().state_dict(), "model_config": cfg.model_dump(exclude={"device"})},
-                output,
-            )
+            with atomic_output(output, overwrite=force) as temporary:
+                torch.save(
+                    {
+                        "model": model.cpu().state_dict(),
+                        "model_config": cfg.model_dump(exclude={"device"}),
+                    },
+                    temporary,
+                )
         else:
             raise click.ClickException("Choose a .safetensors or .pt extension")
         if verbose:

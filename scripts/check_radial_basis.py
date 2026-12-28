@@ -8,7 +8,7 @@ import sys
 import torch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from benchmark_ops import make_model
+from benchmark_ops import check_report, make_model
 
 from alphanet.infer._accelerated.radial_rank import samples
 
@@ -18,6 +18,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--output", type=pathlib.Path, required=True)
     args = p.parse_args()
+    check_report(p, args.output)
     m, _ = make_model(device="cpu")
     model = m.model.eval()
     layers = model.message_layers

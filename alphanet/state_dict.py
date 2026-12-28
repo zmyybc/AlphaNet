@@ -3,6 +3,8 @@ from pathlib import Path
 import click
 import torch
 
+from alphanet._files import atomic_output, same_input
+
 
 @click.command()
 @click.option(
@@ -33,7 +35,7 @@ def cli(input: str, output: str, prefix: str, replacement: str, force: bool, ver
     """
     # Validate output path
     output_path = Path(output)
-    if output_path.resolve() == Path(input).resolve():
+    if same_input(output_path, input):
         raise click.ClickException("Choose an output different from the source checkpoint")
     if output_path.exists() and not force:
         raise click.ClickException(f"Output file {output} already exists. Use --force to overwrite.")
@@ -46,6 +48,7 @@ def cli(input: str, output: str, prefix: str, replacement: str, force: bool, ver
             prefix_to_replace=prefix,
             replacement=replacement,
             verbose=verbose,
+            overwrite=force,
         )
     except Exception as e:
         raise click.ClickException(f"Operation failed: {str(e)}")
@@ -59,9 +62,17 @@ def cli(input: str, output: str, prefix: str, replacement: str, force: bool, ver
 
 
 def process_checkpoint(
-    input_path: str, output_path: str, prefix_to_replace: str, replacement: str, verbose: bool = False
+    input_path: str,
+    output_path: str,
+    prefix_to_replace: str,
+    replacement: str,
+    verbose: bool = False,
+    *,
+    overwrite: bool = False,
 ) -> int:
-    """Core processing logic with error handling"""
+    """Rewrite a trusted input into a separate file."""
+    if same_input(output_path, input_path):
+        raise ValueError("Choose an output different from the source checkpoint")
     # Load checkpoint
     if verbose:
         click.secho(f"\nLoading checkpoint from {input_path}...", fg="yellow")
@@ -102,8 +113,8 @@ def process_checkpoint(
         if verbose:
             click.secho(f"\nSaving modified checkpoint to {output_path}...", fg="yellow")
 
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        torch.save(new_state_dict, output_path)
+        with atomic_output(output_path, overwrite=overwrite) as temporary:
+            torch.save(new_state_dict, temporary)
     except Exception as e:
         raise RuntimeError(f"Failed to save checkpoint: {str(e)}")
 

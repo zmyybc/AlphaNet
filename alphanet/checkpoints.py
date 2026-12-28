@@ -15,6 +15,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import save_file
 
+from alphanet._files import atomic_output, same_input
 from alphanet.config import All_Config, AlphaConfig
 from alphanet.models.model import AlphaNetWrapper
 
@@ -181,7 +182,7 @@ def export_model(
     output = Path(output)
     if output.suffix != ".safetensors":
         raise ValueError("Use a .safetensors output path")
-    if output.resolve() == Path(source).resolve():
+    if same_input(output, source, config):
         raise ValueError("Choose an output different from the source checkpoint")
     if output.exists() and not overwrite:
         raise FileExistsError(output)
@@ -201,5 +202,5 @@ def export_model(
         "format": FORMAT,
         "model_config": json.dumps(settings, sort_keys=True, separators=(",", ":")),
     }
-    output.parent.mkdir(parents=True, exist_ok=True)
-    save_file(weights, str(output), metadata=metadata)
+    with atomic_output(output, overwrite=overwrite) as temporary:
+        save_file(weights, str(temporary), metadata=metadata)

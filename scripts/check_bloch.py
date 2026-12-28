@@ -12,6 +12,8 @@ from pathlib import Path
 import numpy as np
 from ase.io import read, write
 
+from alphanet._files import same_input
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -47,7 +49,7 @@ def main():
             parser.error("Choose a new mode file different from the JSON output")
     elif args.band is not None:
         parser.error("--band requires --mode-output")
-    if args.output and args.output.resolve() in (args.model.resolve(), args.input.resolve()):
+    if same_input(args.output, args.model, args.input):
         parser.error("Choose an output file different from every input")
     from alphanet.infer.phonons import BlochPhonons, TorchBlochPhonons
 
