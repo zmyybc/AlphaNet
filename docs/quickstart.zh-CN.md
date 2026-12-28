@@ -1,6 +1,10 @@
 # AlphaNet 中文快速上手
 
-当前提交包含平滑模型、训练和推理代码。**新版预训练权重尚未发布。** 运行 `alpha-download --list` 可以查看各模型状态。下面的铜算例可在 CPU 上独立完成，无需下载权重。
+**新版预训练模型待发布。** OMat24、MPtrj + sAlex、OMC25 和 AQCat25 的权重将在训练和验证完成后发布。可查看[模型清单](MODEL_CARDS.md)，或运行 `alpha-download --list` 查询发布状态。下面的铜算例可在 CPU 上独立完成，无需下载权重。
+
+## 自建数据集
+
+我们自建的沸石数据集 [The Zeolite Dataset](https://doi.org/10.6084/m9.figshare.27800211) 已在 Figshare 公开。使用时请引用该数据集的 DOI。
 
 ## 在 CPU 上运行第一个算例
 
