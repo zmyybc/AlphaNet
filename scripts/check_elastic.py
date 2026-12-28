@@ -15,6 +15,7 @@ import torch
 from ase.io import read
 from ase.units import GPa
 
+from alphanet._files import same_input
 from alphanet.checkpoints import load_model
 
 ORDER = ("xx", "yy", "zz", "yz", "xz", "xy")
@@ -144,7 +145,7 @@ def main():
     parser.add_argument("--clamped-only", action="store_true", help="Skip the internal Hessian")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.output and args.output.resolve() in (args.model.resolve(), args.input.resolve()):
+    if same_input(args.output, args.model, args.input):
         parser.error("Use an output file different from both inputs")
     model, cfg = load_model(args.model, device="cpu", precision="64")
     if not cfg.cinf or not cfg.use_pbc or cfg.use_sigmoid or cfg.num_targets != 1:

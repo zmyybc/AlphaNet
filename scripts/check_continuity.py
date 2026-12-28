@@ -115,7 +115,7 @@ def main():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument("--phase-width", type=float, help="Optional scalar phase half-width in radians")
-    p.add_argument("--ckpt", help="AlphaNet safetensors file, defaults to downloaded OMat24")
+    p.add_argument("--ckpt", help="AlphaNet safetensors file, defaults to the local OMat24 file")
     p.add_argument(
         "--refine", type=int, default=0, help="Bisect the worst interval in each edge-change group"
     )
@@ -131,9 +131,12 @@ def main():
 
     from benchmark_ops import checkpoint_path
 
+    from alphanet._files import same_input
     from alphanet.checkpoints import load_model
 
     path = Path(args.ckpt or checkpoint_path())
+    if same_input(args.output, path):
+        p.error("Use an output file different from the input checkpoint")
     model, cfg = load_model(path, device="cpu", precision="64", phase_width=args.phase_width)
 
     def energy_forces(atoms):

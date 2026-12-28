@@ -1,6 +1,6 @@
-"""Local NVE checks for the four scalar-phase release models.
+"""Local NVE checks for four scalar-phase model configurations.
 
-Run from a checkout with verified release weights. Each run starts from the
+Run from a checkout with compatible local inference files. Each run starts from the
 same coordinates and momenta. The input cells are short diagnostics. They
 do not establish long-time stability, catalyst activity or DFT accuracy.
 """
@@ -15,6 +15,7 @@ import torch
 from ase.build import add_adsorbate, bulk, fcc111, molecule
 from ase.units import fs, kB
 
+from alphanet._files import same_input
 from alphanet.checkpoints import load_model
 from alphanet.pretrained import _digest, local_model
 
@@ -118,6 +119,8 @@ def main():
     if name == "aqcat25":
         print("AQCat25 is for noncommercial use under CC BY-NC-SA 4.0.")
     checkpoint = local_model(name, args.directory)
+    if same_input(args.output, checkpoint):
+        parser.error("Use an output file different from the input checkpoint")
     model, cfg = load_model(checkpoint, phase_width=args.phase_width, device="cpu", precision="64")
     model.requires_grad_(False)
     report = dict(

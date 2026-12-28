@@ -15,7 +15,7 @@ from ase.build import bulk
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from benchmark_ops import make_graph, make_model
+from benchmark_ops import check_report, make_graph, make_model
 
 from alphanet.infer.fast_mliap import configure
 from alphanet.infer.lammps_mliap_alphanet import AlphaNetEdgeForcesWrapper
@@ -119,6 +119,7 @@ def main():
     p.add_argument("--seed", type=int, default=4)
     p.add_argument("--output", type=pathlib.Path, required=True)
     args = p.parse_args()
+    check_report(p, args.output)
     if args.warmup < 1 or args.iterations < 1:
         p.error("warmup and iterations must be positive")
     torch.set_default_dtype(torch.float32)
