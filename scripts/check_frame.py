@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from bench_mliap_edges import wrapper
-from benchmark_ops import make_model
+from benchmark_ops import check_report, make_model
 from frame_io import HEADER, STRIDE
 from verify_domain import domain, native
 
@@ -175,6 +175,7 @@ def main():
     p.add_argument("--options", type=json.loads, default={})
     p.add_argument("--expect-step", type=int)
     a = p.parse_args()
+    check_report(p, a.output, a.input)
     if not (a.full_mode or a.samples or a.ids) or a.samples < 0 or a.tile <= 0:
         p.error("Choose a whole frame, a sample set or both")
     if a.cpu and a.full_mode:

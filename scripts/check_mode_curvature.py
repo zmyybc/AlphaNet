@@ -15,6 +15,7 @@ import torch
 from ase import units
 from ase.io import read
 
+from alphanet._files import same_input
 from alphanet.checkpoints import load_model
 
 # Convert sqrt(eV / (Å² amu)) to cycles per picosecond.
@@ -136,9 +137,7 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.output and any(
-        f and f.resolve() == args.output.resolve() for f in (args.input, args.model, args.mode)
-    ):
+    if same_input(args.output, args.input, args.model, args.mode):
         parser.error("Choose a different output file from every input")
     atoms = read(args.input, index=0)
     if args.mode is None and "mode" not in atoms.arrays:

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import torch
 
+from alphanet._files import atomic_output, same_input
 from alphanet.checkpoints import load_model
 from alphanet.models.graph import GraphData
 
@@ -47,7 +48,7 @@ def _example(n, dtype):
 def export_graph(checkpoint, destination, config=None, *, overwrite=False, phase_width=None):
     """Export a CPU TorchScript graph and verify a second atom/edge count."""
     path = Path(destination)
-    if path.resolve() == Path(checkpoint).resolve():
+    if same_input(path, checkpoint, config):
         raise ValueError("Use an output path different from the source")
     if path.exists() and not overwrite:
         raise FileExistsError(path)
@@ -68,6 +69,6 @@ def export_graph(checkpoint, destination, config=None, *, overwrite=False, phase
             return energy, site, gradient
 
         torch.testing.assert_close(result(frozen), result(adapter))
-    path.parent.mkdir(exist_ok=True, parents=True)
-    torch.jit.save(frozen, str(path))
+    with atomic_output(path, overwrite=overwrite) as temporary:
+        torch.jit.save(frozen, str(temporary))
     return path

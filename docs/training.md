@@ -132,6 +132,8 @@ Use the migration flags only on the first resume. The trainer checks the origina
 
 ## Export options
 
+Choose an output distinct from the checkpoint and its configuration. The exporters check symbolic links and hard links. A failed serialization leaves the previous output intact. Use `--force` only to replace a separate export. Keep a copy of the full training checkpoint for resume.
+
 | Command | Result |
 | --- | --- |
 | `alpha-freeze -m runs/basic/last.ckpt -o runs/portable.safetensors` | Inference tensors with embedded configuration |

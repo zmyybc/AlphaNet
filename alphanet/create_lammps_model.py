@@ -5,6 +5,7 @@ from pathlib import Path
 
 import torch
 
+from alphanet._files import atomic_output, same_input
 from alphanet.checkpoints import load_model
 from alphanet.infer.lammps_mliap_alphanet import LAMMPS_MLIAP_ALPHANET
 
@@ -23,7 +24,7 @@ def parse_args():
 
 def main():
     args = parse_args()
-    if args.output.resolve() == args.checkpoint.resolve():
+    if same_input(args.output, args.checkpoint, args.config):
         raise SystemExit("Refusing to replace the source checkpoint")
     if args.output.exists() and not args.force:
         raise SystemExit(f"{args.output} already exists. Pass --force to replace it.")
@@ -37,8 +38,8 @@ def main():
         phase_width=args.phase_width,
     )
     obj = LAMMPS_MLIAP_ALPHANET(model)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(obj, args.output)
+    with atomic_output(args.output, overwrite=args.force) as temporary:
+        torch.save(obj, temporary)
     print(f"Created {args.output}. Use this trusted local pickle with pair_style mliap unified.")
 
 

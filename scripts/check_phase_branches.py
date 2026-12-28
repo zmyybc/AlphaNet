@@ -1,7 +1,7 @@
 """Check the same narrow displacement intervals on different evaluators.
 
 Generate input with check_continuity.py --refine 22 --output scan.json.
-On the released potentials the default compares rebuilt and cached
+For the supplied local model the default compares rebuilt and cached
 neighbor lists. Optionally change the second calculation's phase width.
 """
 
@@ -16,6 +16,7 @@ import torch
 from benchmark_ops import checkpoint_path
 from check_continuity import test_systems
 
+from alphanet._files import same_input
 from alphanet.infer.calc import AlphaNetCalculator
 from alphanet.infer.domains import DomainPotential, DomainSettings
 
@@ -130,7 +131,7 @@ def main():
     p.add_argument("--output", required=True, type=Path)
     args = p.parse_args()
     path = args.ckpt or checkpoint_path()
-    if args.output.resolve() in (path.resolve(), args.scan.resolve()):
+    if same_input(args.output, path, args.scan):
         p.error("Use a new output path")
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("highest")
