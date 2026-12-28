@@ -1,0 +1,36 @@
+# Python builds and tooling
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# Locally generated data, weights and reports
+dataset/
+weights/
+runs/
+lightning_logs/
+checkpoints/
+eval_results/
+*.ckpt
+*.pth
+*.pt
+*.jit
+*.pkl
+*.pickle
+*.safetensors
+*.part
+*.zip
+*.nvml.csv
+
+# Simulation files
+/lammps/
+log.lammps
+*.log
+*.lammpstrj
+*.data
+POSCAR
+CH4.txt
