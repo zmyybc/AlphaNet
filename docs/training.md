@@ -14,7 +14,7 @@ alpha-eval -c examples/config_basic.json -m runs/cu.safetensors \
 
 The generator writes 12 rattled Cu structures with EMT energy, force and stress labels to `dataset/cu_demo/raw/copper.pkl`. Run the generator once per dataset root. The [basic configuration](../examples/config_basic.json) uses a seeded 8/2/2 split and fits energies and forces on CPU for two epochs. Use [config_advanced.json](../examples/config_advanced.json) to include stress.
 
-All five examples use the [smooth scalar model](phase.md). Each specifies `cinf=true`, `phase_width=0.5`, `smooth_cutoff=true`, `smooth_angle=false` and 0.02 eV/Å² for each of `moment_strength`, `moment_l3` and `moment_l4`. These coefficients multiply fixed energy terms. The network adapts through the energy, force and stress losses. The small Cu examples have two layers and a 4 Å cutoff. The four-layer templates use a 5 Å cutoff. For an existing checkpoint, match the stored settings or follow the [explicit conversion procedure](#switch-a-scalar-checkpoint-to-the-continuous-phase).
+All five examples use the [smooth scalar model](phase.md). Each specifies `normalized_fte=true`, `cinf=true`, `phase_width=0.5`, `smooth_cutoff=true`, `smooth_angle=false` and 0.02 eV/Å² for each of `moment_strength`, `moment_l3` and `moment_l4`. These coefficients multiply fixed energy terms. The network adapts through the energy, force and stress losses. The small Cu examples have two layers and a 4 Å cutoff. The four-layer templates use a 5 Å cutoff. For an existing checkpoint, match the stored settings or follow the [explicit conversion procedure](#switch-a-scalar-checkpoint-to-the-continuous-phase).
 
 ```bash
 alpha-train examples/config_advanced.json --num_devices 0
@@ -90,13 +90,15 @@ These examples are workflow checks. For scientific training, replace the Cu demo
 
 ### Switch a scalar checkpoint to the continuous phase
 
-Start from a compatible scalar checkpoint with `smooth_angle=false`, `smooth_cutoff=true`, sum reduction, sum readout, no ZBL energy and all angular moment coefficients zero or absent. Use a positive phase half-width of 0.5 rad for a raw scalar phase. For a previous positive width, keep that value when migrating to C∞. Validate the changed potential before running dynamics.
+A missing `normalized_fte` field means `false`. The [normalized interaction](phase.md#normalized-feature-interactions) preserves all learned tensor shapes and changes the potential. To change only this setting in a full Lightning checkpoint, set `model.normalized_fte` to `true` in the target JSON and add `--continue-fte` to the first resume. For an inference file, pass `--normalized-fte` to `alpha-freeze`.
+
+The combined migration below starts from a compatible scalar checkpoint with `normalized_fte=false`, `smooth_angle=false`, `smooth_cutoff=true`, sum reduction, sum readout, no ZBL energy and all angular moment coefficients zero or absent. Use a positive phase half-width of 0.5 rad for a raw scalar phase. For a previous positive width, keep that value when migrating to C∞. Validate the changed potential before running dynamics.
 
 **With an inference file**, store the new settings and use a fresh optimizer. Adapt [config_phase.json](../examples/config_phase.json) to your architecture and dataset.
 
 ```bash
 alpha-freeze -m runs/scalar.safetensors -o runs/smooth.safetensors \
-  --smooth-cutoff --phase-width 0.5 --cinf \
+  --smooth-cutoff --phase-width 0.5 --cinf --normalized-fte \
   --moment-strength 0.02 --moment-l3 0.02 --moment-l4 0.02
 alpha-train examples/config_phase.json --num_devices 0 --finetune runs/smooth.safetensors
 ```
@@ -113,20 +115,24 @@ assert cfg["model"]["smooth_cutoff"]
 assert not cfg["model"].get("smooth_angle", False)
 cfg["model"].update(phase_width=cfg["model"].get("phase_width") or 0.5, cinf=True)
 cfg["model"].update(moment_strength=0.02, moment_l3=0.02, moment_l4=0.02)
+cfg["model"]["normalized_fte"] = True
 cfg["train"].update(epochs=2, save_dir="runs/resumed", log_dir="runs/resumed")
 Path("runs/resume-smooth.json").write_text(json.dumps(cfg, indent=2))
 PY
-alpha-train runs/resume-smooth.json --num_devices 0 --resume --continue-phase --continue-moments \
+alpha-train runs/resume-smooth.json --num_devices 0 --resume --continue-phase --continue-moments --continue-fte \
   --ckpt_path runs/scalar/last.ckpt
 ```
 
-Use the migration flags only on the first resume. The trainer checks the original settings before loading any optimizer state. It rejects other architecture changes and a second activation of nonzero moments. Check the restored learning rate and schedule, especially if the previous schedule ended at its minimum.
+Use the migration flags only on the first resume. The trainer checks the original settings before loading any optimizer state. It rejects unrelated architecture changes and repeated migrations. Check the restored learning rate and schedule, especially if the previous schedule ended at its minimum.
 
 | Source | Flags to add to `--resume --ckpt_path PATH` |
 | --- | --- |
-| Scalar phase without C∞ and no moments | `--continue-phase --continue-moments` |
-| C∞ scalar phase and no moments | `--continue-moments` |
-| Same phase and coefficients as the target | None |
+| Scalar phase without C∞, no moments, unnormalized | `--continue-phase --continue-moments --continue-fte` |
+| C∞ scalar phase, no moments, unnormalized | `--continue-moments --continue-fte` |
+| Same phase and moments, unnormalized | `--continue-fte` |
+| Same phase, moments and normalization as the target | None |
+
+If the source already uses normalized interactions, omit `--continue-fte`. Likewise omit `--continue-moments` when the coefficients already match.
 
 `--continue-phase` alone keeps existing moment settings. The three coefficients in the target JSON define the new energy. Derived forces and stress include these terms automatically. A plain state dictionary or inference export lacks the optimizer and scheduler state required for resume. Use `--finetune` with a matching configuration for those files.
 

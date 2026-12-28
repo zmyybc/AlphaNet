@@ -72,7 +72,8 @@ def test_training_normalization_preserves_fp32(device, affine):
     torch.testing.assert_close(project(checked), project(native), rtol=0, atol=0)
 
 
-def test_energy_through_fourth_order_matches_neighboring_derivatives():
+@pytest.mark.parametrize("normalize", [False, True])
+def test_energy_through_fourth_order_matches_neighboring_derivatives(normalize):
     """A smooth nonuniform displacement changes several messages at once."""
     torch.manual_seed(23)
     config = AlphaConfig(
@@ -80,6 +81,7 @@ def test_energy_through_fourth_order_matches_neighboring_derivatives():
         hidden_channels=32,
         num_radial=8,
         has_dropout_flag=False,
+        normalized_fte=normalize,
         smooth_cutoff=True,
         cinf=True,
         phase_width=0.5,

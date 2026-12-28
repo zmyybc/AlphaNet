@@ -134,6 +134,7 @@ def main(argv=None):
     settings = calc.config.model_dump(
         include={
             "cutoff",
+            "normalized_fte",
             "smooth_angle",
             "smooth_cutoff",
             "phase_width",

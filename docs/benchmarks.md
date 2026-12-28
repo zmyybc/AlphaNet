@@ -36,7 +36,7 @@ python scripts/check_coordination.py --model candidate.safetensors \
     --input path.extxyz --output trajectory.json
 ```
 
-The CPU FP64 check uses the embedded model settings and reads every frame with its cell and periodicity. It ignores constraints when measuring the maximum force norm. Neighbor counts include periodic images inside the model cutoff. The output identifies the site with the largest force (zero-based) and reports the maximum absolute scalar channel and maximum vector channel norm before and after each feature update. Use these traces to locate amplification. Hidden feature magnitudes have no universal physical threshold.
+The CPU FP64 check uses the embedded model settings and reads every frame with its cell and periodicity. It ignores constraints when measuring the maximum force norm. Neighbor counts include periodic images inside the model cutoff. The output identifies the site with the largest force (zero-based) and reports the maximum absolute scalar channel and maximum vector channel norm before and after each feature update. Record `normalized_fte` with the model digest. Use these traces to locate amplification. Hidden feature magnitudes have no universal physical threshold.
 
 The process exits with status 1 on nonfinite predictions or features. Add `--max-force VALUE` in eV/Å to fail on finite forces above a limit justified by your reference data. Both checks leave the raw predictions unchanged. Reports require a new filename. A pass without a force limit only establishes finiteness. Compare forces, energies and reaction paths with independent reference data before using a candidate for chemistry.
 

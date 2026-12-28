@@ -22,6 +22,7 @@
     "moment_strength": 0.02,
     "moment_l3": 0.02,
     "moment_l4": 0.02,
+    "normalized_fte": true,
     "cinf": true,
     "reduce_mode": "sum",
     "dtype": "32",
