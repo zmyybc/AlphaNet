@@ -11,8 +11,7 @@ setup(
         'rdkit',
         'pydantic',
         'scikit-learn',
-        'pydantic_settings'
-        
+
     ],
     entry_points={
         "console_scripts": [
