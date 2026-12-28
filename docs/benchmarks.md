@@ -24,6 +24,22 @@ Check that the conversion preserves the keys, dtype, shape and bytes of all 176 
 
 Use FP64 and the unfused implementation. Rotate the atoms and cell together, permute the atoms and repeat a cell. Check energy extensivity, the transformation of the forces and stress, and the net force. The mechanics test compares three directional derivatives of energy to projected forces and checks the six independent strain components. Its JSON file reports the residuals in eV/Å and eV/Å³. A failure in one component warrants investigation even if the mean error looks small.
 
+### Coordination and extrapolation
+
+Test the environments that an atom will encounter, including intermediate states. For example, a gas molecule can dissociate on a surface or leave it. Compare a fixed model snapshot on isolated molecules, a separation scan and a set of relevant trajectory frames.
+
+```bash
+python scripts/check_coordination.py --model candidate.safetensors \
+    --molecules CO CO2 CH4 C6H6 --pair C O --distances 1.1 1.5 2.0 3.0 4.9 5.1 \
+    --output molecules.json
+python scripts/check_coordination.py --model candidate.safetensors \
+    --input path.extxyz --output trajectory.json
+```
+
+The CPU FP64 check uses the embedded model settings and reads every frame with its cell and periodicity. It ignores constraints when measuring the maximum force norm. Neighbor counts include periodic images inside the model cutoff. The output identifies the site with the largest force (zero-based) and reports the maximum absolute scalar channel and maximum vector channel norm before and after each feature update. Use these traces to locate amplification. Hidden feature magnitudes have no universal physical threshold.
+
+The process exits with status 1 on nonfinite predictions or features. Add `--max-force VALUE` in eV/Å to fail on finite forces above a limit justified by your reference data. Both checks leave the raw predictions unchanged. Reports require a new filename. A pass without a force limit only establishes finiteness. Compare forces, energies and reaction paths with independent reference data before using a candidate for chemistry.
+
 ## Device checks
 
 Install the optional [JAX and CUDA dependencies](installation.md). The last three commands require a compatible CUDA GPU and Triton. For ML-IAP, build and install the [LAMMPS dependencies](../mliap_lammps.md) first.
@@ -48,7 +64,7 @@ python scripts/check_phase_crossing.py --output crossings.json
 python scripts/check_cutoff.py --output cutoff.json
 ```
 
-The first test displaces one atom in a periodic water box through 300 intervals. It compares the energy change with trapezoidal force work. It bisects the largest residual with a changed edge set and the largest with the same edges. The crossing test separately locates a sign change of the imaginary part of a message with negative real part. Inspect energy, force and work residuals at successively smaller displacements. Finite samples complement the [mathematical argument](phase.md#why-the-joins-are-flat).
+The first test displaces one atom in a periodic water box through 300 intervals. It compares the energy change with trapezoidal force work. It bisects the largest residual with a changed edge set and the largest with the same edges. The crossing test separately locates a sign change of the imaginary part of a message with negative real part. Inspect energy, force and work residuals at successively smaller displacements. For [higher derivatives](phase.md#third-and-fourth-derivatives), add `--derivatives` to the crossing test. Finite samples complement the [mathematical argument](phase.md#why-the-joins-are-flat).
 
 For a short constant-energy trajectory, run `scripts/check_phase_dynamics.py` at both supplied time steps. Report the energy range per atom as well as momentum change and the full trace. Repeat for longer times and multiple seeds before choosing an integration step for production.
 
