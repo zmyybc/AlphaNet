@@ -45,6 +45,9 @@ def run_training(config1, runtime_config):
         raise ValueError("Resume needs --ckpt_path and cannot be combined with --finetune")
     continue_phase = run.get("continue_phase", False)
     continue_moments = run.get("continue_moments", False)
+    continue_fte = run.get("continue_fte", False)
+    if continue_fte and (not run["resume"] or not cfg.model.normalized_fte):
+        raise ValueError("--continue-fte requires resume and normalized_fte=true")
     if continue_moments and (not run["resume"] or not has_moments(cfg.model)):
         raise ValueError("--continue-moments requires resume and a nonzero moment coefficient")
     if continue_phase and (
@@ -97,6 +100,13 @@ def run_training(config1, runtime_config):
         inference_mode=False,
     )
     module = Trainer(
-        cfg, model, train, valid, test, continue_phase=continue_phase, continue_moments=continue_moments
+        cfg,
+        model,
+        train,
+        valid,
+        test,
+        continue_phase=continue_phase,
+        continue_moments=continue_moments,
+        continue_fte=continue_fte,
     )
     trainer.fit(module, ckpt_path=run["ckpt_path"] if run["resume"] else None)

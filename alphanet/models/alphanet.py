@@ -7,6 +7,7 @@ from torch import Tensor, nn
 from torch.nn import Embedding
 from torch_geometric.nn.conv import MessagePassing
 
+from alphanet.models.fte import interaction, projection_pair, scalar_channels, vector_message
 from alphanet.models.graph import GraphData
 from alphanet.models.moment import has_moments, torch_moment
 from alphanet.models.phase import continued_phase, envelope, smooth_floor, weight_sum
@@ -210,6 +211,7 @@ class EquiMessagePassing(MessagePassing):
         smooth_angle: bool = False,
         smooth_cutoff: bool = False,
         phase_width: float = 0.0,
+        normalized_fte: bool = False,
     ):
         super(EquiMessagePassing, self).__init__(aggr="add", node_dim=0)
 
@@ -222,6 +224,7 @@ class EquiMessagePassing(MessagePassing):
         self.smooth_angle = smooth_angle
         self.phase_width = phase_width
         self.smooth_cutoff = smooth_cutoff
+        self.normalized_fte = normalized_fte
         self.angle_dim = 2 * chi1 if smooth_angle else chi1
         self.head = head
         self.hidden_channels = hidden_channels
@@ -255,6 +258,9 @@ class EquiMessagePassing(MessagePassing):
             self.dx_layer_norm = _LayerNorm(self.angle_dim)
         if self.has_norm_before_flag:
             self.dx_layer_norm = _LayerNorm(self.angle_dim + self.hidden_channels)
+        if normalized_fte and (self.has_norm_before_flag or self.has_norm_after_flag):
+            # Add one unit to the squared length of the centered message.
+            self.dx_layer_norm.eps = 1.0 / self.dx_layer_norm.normalized_shape[0]
 
         self.dropout = nn.Dropout(p=0.5)
         self.diachi1 = torch.nn.Parameter(torch.randn((self.chi1), device=self.device))
@@ -386,11 +392,16 @@ class EquiMessagePassing(MessagePassing):
                 size=None,
             )
 
+        normalized = getattr(self, "normalized_fte", False)
+        if normalized:
+            dvec = vector_message(dvec, self.inv_sqrt_h, torch)
         if self.has_norm_before_flag:
             dx = self.dx_layer_norm(dx)
 
         dx, dy = torch.split(dx, [getattr(self, "angle_dim", self.chi1), self.hidden_channels], dim=-1)
 
+        if normalized and not self.has_norm_before_flag:
+            dy = scalar_channels(dy, self.inv_sqrt_h, torch)
         if self.has_norm_after_flag:
             dx = self.dx_layer_norm(dx)
 
@@ -477,10 +488,11 @@ class EquiMessagePassing(MessagePassing):
 
 
 class FTE(nn.Module):
-    def __init__(self, hidden_channels):
+    def __init__(self, hidden_channels, normalized_fte=False):
         super().__init__()
         self.hidden_channels = hidden_channels
 
+        self.normalized_fte = normalized_fte
         self.vec_proj = nn.Linear(hidden_channels, hidden_channels * 2, bias=False)
         self.act = nn.SiLU()
         self.xvec_proj = nn.Sequential(
@@ -504,13 +516,16 @@ class FTE(nn.Module):
         vec = self.vec_proj(vec)
         vec1, vec2 = torch.split(vec, self.hidden_channels, dim=-1)
 
+        normalized = getattr(self, "normalized_fte", False)
+        if normalized:
+            vec1, vec2 = projection_pair(vec1, vec2, self.inv_sqrt_h, torch)
         scalar = torch.sum(vec1**2, dim=-2)
-        vec_dot = (vec1 * vec2).sum(dim=1)
-        vec_dot = vec_dot * self.inv_sqrt_h
-
         x_vec_h = self.xvec_proj(torch.cat([x, scalar], dim=-1))
         xvec1, xvec2, xvec3 = torch.split(x_vec_h, self.hidden_channels, dim=-1)
 
+        if normalized:
+            return interaction(xvec1 + xvec2, xvec3, vec1, vec2, self.inv_sqrt_h, torch)
+        vec_dot = (vec1 * vec2).sum(dim=1) * self.inv_sqrt_h
         dx = xvec1 + xvec2 + vec_dot
         dx = dx * self.inv_sqrt_2
 
@@ -536,6 +551,7 @@ class AlphaNet(nn.Module):
         self.smooth_angle = bool(getattr(config, "smooth_angle", False))
         self.phase_width = getattr(config, "phase_width", 0.0)
         self.cinf = getattr(config, "cinf", False)
+        self.normalized_fte = getattr(config, "normalized_fte", False)
         self.moment_strength = getattr(config, "moment_strength", 0.0)
         self.moment_l3 = getattr(config, "moment_l3", 0.0)
         self.moment_l4 = getattr(config, "moment_l4", 0.0)
@@ -603,11 +619,12 @@ class AlphaNet(nn.Module):
                     smooth_angle=self.smooth_angle,
                     phase_width=getattr(config, "phase_width", 0.0),
                     smooth_cutoff=self.smooth_cutoff,
+                    normalized_fte=self.normalized_fte,
                 )
             )
             self.message_layers[-1].use_fused_ops = self.use_fused_ops
             self.message_layers[-1].cinf = self.cinf
-            self.FTEs.append(FTE(config.hidden_channels))
+            self.FTEs.append(FTE(config.hidden_channels, self.normalized_fte))
             self.FTEs[-1].phase_width = self.phase_width
             self.FTEs[-1].cinf = self.cinf
 

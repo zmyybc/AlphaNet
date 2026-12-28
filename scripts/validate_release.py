@@ -204,6 +204,7 @@ def validate(name, args):
         published=MODELS[name]["sha256"] is not None,
         moments=[cfg.moment_strength, cfg.moment_l3, cfg.moment_l4],
         cinf=cfg.cinf,
+        normalized_fte=cfg.normalized_fte,
         phase_width=cfg.phase_width,
         formula=a.get_chemical_formula(),
         energy_eV=ref[0],

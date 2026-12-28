@@ -193,6 +193,42 @@ def test_moment_migration_is_explicit_and_preserves_training_state(tmp_path):
         trainer().on_load_checkpoint(state)
 
 
+def test_normalized_fte_resume_requires_explicit_migration(tmp_path):
+    import torch
+
+    from alphanet.cli import main
+
+    path = tmp_path / "config.json"
+    path.write_text("{}")
+    result = CliRunner().invoke(main, [str(path), "--continue-fte"])
+    assert result.exit_code == 2 and "--resume" in result.output
+    pytest.importorskip("pytorch_lightning")
+    from alphanet.mul_trainer import Trainer
+
+    target = All_Config(model=dict(normalized_fte=True))
+    model = torch.nn.Linear(1, 1)
+    resume = Trainer(target, model, [], [], [])
+    convert = Trainer(target, model, [], [], [], continue_fte=True)
+    source = target.model.model_dump(mode="json", exclude={"normalized_fte"})
+    state = {
+        "model_config": source,
+        "optimizer_states": [{"state": {0: {"step": 123}}}],
+        "global_step": 123,
+    }
+    with pytest.raises(ValueError, match="optimizer"):
+        convert.on_load_checkpoint({"model_config": source})
+    with pytest.raises(ValueError, match="normalized_fte"):
+        resume.on_load_checkpoint(state)
+    convert.on_load_checkpoint(state)
+    assert "normalized_fte" not in source
+    convert.on_save_checkpoint(state)
+    assert state["model_config"]["normalized_fte"]
+    assert state["global_step"] == state["optimizer_states"][0]["state"][0]["step"] == 123
+    resume.on_load_checkpoint(state)
+    with pytest.raises(ValueError, match="normalized_fte"):
+        convert.on_load_checkpoint(state)
+
+
 def test_settings_validate_defaults():
     assert all(issubclass(cls, StrictConfig) for cls in (AlphaConfig, DataConfig, TrainConfig))
 

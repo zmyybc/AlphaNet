@@ -15,16 +15,20 @@ from alphanet.infer.jax_calc import AlphaNetCalculator as JaxCalculator
 
 
 @pytest.mark.parametrize(
-    "smooth_angle, cutoff, zbl, phase_width, cinf",
+    "smooth_angle, cutoff, zbl, phase_width, cinf, normalized_fte, norm_before",
     [
-        (False, True, False, 0.0, False),
-        (True, True, True, 0.0, False),
-        (False, False, False, 0.0, False),
-        (False, True, False, 0.2, False),
-        (False, True, False, 0.2, True),
+        (False, True, False, 0.0, False, False, True),
+        (True, True, True, 0.0, False, False, True),
+        (False, False, False, 0.0, False, False, True),
+        (False, True, False, 0.2, False, False, True),
+        (False, True, False, 0.2, True, False, True),
+        (False, True, False, 0.5, True, True, True),
+        (False, True, False, 0.5, True, True, False),
     ],
 )
-def test_jax_same_weights(tmp_path, smooth_angle, cutoff, zbl, phase_width, cinf):
+def test_jax_same_weights(
+    tmp_path, smooth_angle, cutoff, zbl, phase_width, cinf, normalized_fte, norm_before
+):
     precision = "64" if jax.config.x64_enabled else "32"
     torch.manual_seed(18)
     cfg = AlphaConfig(
@@ -35,6 +39,8 @@ def test_jax_same_weights(tmp_path, smooth_angle, cutoff, zbl, phase_width, cinf
         smooth_angle=smooth_angle,
         phase_width=phase_width,
         cinf=cinf,
+        normalized_fte=normalized_fte,
+        has_norm_before_flag=norm_before,
         moment_strength=0.4 if cinf else 0.0,
         moment_l3=-0.2 if cinf else 0.0,
         moment_l4=0.1 if cinf else 0.0,
