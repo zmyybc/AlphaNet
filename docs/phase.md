@@ -16,6 +16,20 @@ assert cfg.moment_strength == cfg.moment_l3 == cfg.moment_l4 == 0.02
 Floating-point evaluations have roundoff. Domain decomposition can change summation order. Low-rank projections and mixed precision can change the computed potential or its derivatives. Use the unfused FP64 implementation for derivative checks. Smoothness alone gives no bound on the magnitude of a derivative or the sign of a Hessian eigenvalue.
 
 
+## Third and fourth derivatives
+
+Use `precision="64"` and unfused PyTorch operations when differentiating the potential more than twice. The FP64 implementation of [layer normalization](../alphanet/models/alphanet.py) computes the mean and variance in the computation graph. This keeps their derivatives available for repeated differentiation. Single-precision training retains the native normalization kernel for energies, forces, stresses and their parameter gradients. Limit this path to first and second derivatives.
+
+The order of an angular moment describes the geometry entering the energy. It does not specify the number of times the energy is differentiated. Adding the three moment terms leaves the training objective and the number of differentiation steps unchanged.
+
+The [regression tests](../tests/test_higher_derivatives.py) check the first five derivatives of normalization against an independent power series and the first four derivatives of a model energy against finite differences. To check a local four-layer model at an actual angular crossing, run the following command from the checkout.
+
+```bash
+python scripts/check_phase_crossing.py --models omat24 --derivatives --output high-order.json
+```
+
+The displacement parameter $s$ is in Å. The largest atomic displacement along the path is $|s|$. In `directional_derivatives`, `center` stores energy followed by its first four derivatives in eV/Å$^k$ for order $k$. At each offset $h$, the left and right values test continuity. The central difference of each derivative estimates the next order at the center. Compare each error with its corresponding scale at several offsets. Repeated differentiation needs substantially more memory than a force evaluation.
+
 ## Reuse a checkpoint
 
 For a trusted scalar checkpoint with a compatible architecture, save a new file containing the smooth phase, radial cutoff and angular moment settings.
@@ -135,7 +149,7 @@ alpha-freeze -m weights/alphanet-omat24.safetensors \
 ## Reproduce the checks
 
 ```bash
-python -m pytest -q tests/test_cinf.py tests/test_phase.py tests/test_moment.py tests/test_bloch.py
+python -m pytest -q tests/test_cinf.py tests/test_phase.py tests/test_moment.py tests/test_bloch.py tests/test_higher_derivatives.py
 python scripts/check_phase_training.py --output conversion.json
 python scripts/check_cutoff.py --output cutoff.json
 python scripts/check_phase_crossing.py --output crossings.json
