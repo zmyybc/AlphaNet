@@ -4,7 +4,7 @@ import subprocess
 import json
 import torch
 from typing import Literal, Dict, Optional
-from pydantic_settings import BaseSettings
+from pydantic import BaseModel, ConfigDict
 
 try:
     VERSION = (
@@ -16,7 +16,22 @@ except Exception:
 
 
 
-class TrainConfig(BaseSettings):
+class StrictConfig(BaseModel):
+    """Base class for all config sections.
+
+    Uses BaseModel rather than pydantic_settings.BaseSettings so that unset
+    fields are never filled from environment variables of the same name.
+    BaseSettings would silently override model settings from the environment
+    (e.g. EPS, HEAD, A, B), changing energies and forces without warning.
+    """
+    model_config = ConfigDict(
+        extra="forbid",
+        arbitrary_types_allowed=True,
+        validate_default=True,
+    )
+
+
+class TrainConfig(StrictConfig):
     """Hyperparameter schema for training."""
     epochs: int = 1000
     batch_size: int = 32
@@ -44,7 +59,7 @@ class TrainConfig(BaseSettings):
     stress_coef: float = 0.0
     eval_steps: int = 1  
 
-class DataConfig(BaseSettings):
+class DataConfig(StrictConfig):
     """Hyperparameter schema for dataset."""
     root: str = "dataset/"
     dataset_name: str = "qm9"
@@ -57,7 +72,7 @@ class DataConfig(BaseSettings):
     test_dataset: Optional[str] = None
     seed: int = 42
 
-class AlphaConfig(BaseSettings):
+class AlphaConfig(StrictConfig):
     """Hyperparameter schema for AlphaNet. The main keywords you need to adjust maybe num_layers, hidden_channels, cutoff, head"""
 
     name: str =  "Alphanet"
