@@ -2,11 +2,19 @@
 
 # AlphaNet
 
-[Paper](https://www.nature.com/articles/s41524-025-01817-w) · [Documentation](docs/README.md) · [Model status](docs/MODEL_CARDS.md) · [LAMMPS](mliap_lammps.md) · [中文快速上手](docs/quickstart.zh-CN.md)
+[Paper](https://www.nature.com/articles/s41524-025-01817-w) · [Documentation](docs/README.md) · [Pretrained models](#pretrained-models) · [Zeolite dataset](#zeolite-dataset) · [LAMMPS](mliap_lammps.md) · [中文快速上手](docs/quickstart.zh-CN.md)
 
 AlphaNet is a local-frame equivariant interatomic potential. It builds a local frame from atomic environments and uses matrix product state contractions to exchange many-body information. A scalar energy supplies forces and stress through differentiation.
 
-This checkout contains the smooth scalar model, training and export tools, ASE and JAX inference, and LAMMPS integration. **The new pretrained weights are pending.** Use a local checkpoint or run the copper example below. `alpha-download --list` shows which files are available.
+This repository includes the smooth scalar model, training and export tools, ASE and JAX inference, and LAMMPS integration.
+
+## Pretrained models
+
+**Pending release.** The new AlphaNet checkpoints for OMat24, MPtrj + sAlex, OMC25 and AQCat25 will be released after training and validation. See [model status and data sources](docs/MODEL_CARDS.md) or run `alpha-download --list` to check availability. In the meantime, use a local checkpoint or try the [CPU example](#install).
+
+## Zeolite dataset
+
+Our team created [The Zeolite Dataset](https://doi.org/10.6084/m9.figshare.27800211). Please cite the Figshare record if you use the dataset.
 
 ## Install
 

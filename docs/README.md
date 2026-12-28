@@ -6,6 +6,7 @@ Start with the [CPU example](../README.md#install) or follow the [Chinese quick 
 | --- | --- |
 | Install the package and check the environment | [Installation](installation.md) |
 | Check weight availability and dataset terms | [Model status](MODEL_CARDS.md) |
+| Access the AlphaNet team’s Zeolite dataset | [The Zeolite Dataset](MODEL_CARDS.md#zeolite-dataset) |
 | Call ASE, JAX or TorchScript | [Inference and export](inference.md) |
 | Convert labels, train, fine-tune or evaluate | [Training](training.md) |
 | Understand C∞ smoothness and reuse an existing scalar model | [Energy and derivatives](phase.md) |
