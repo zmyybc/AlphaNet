@@ -74,6 +74,29 @@ def scatter(
     return out
 
 
+class _LayerNorm(nn.LayerNorm):
+    """Use elementary operations for arbitrary-order FP64 differentiation.
+
+    Some native LayerNorm backward implementations treat saved statistics
+    as constants beyond double backward. Keep the FP32 training kernel
+    and state-dict format unchanged. All model sites normalize the last axis.
+    """
+
+    def forward(self, x: Tensor) -> Tensor:
+        if x.dtype != torch.float64:
+            return torch.nn.functional.layer_norm(
+                x, self.normalized_shape, self.weight, self.bias, self.eps
+            )
+        centered = x - x.mean(dim=-1, keepdim=True)
+        variance = centered.square().mean(dim=-1, keepdim=True)
+        normalized = centered * torch.rsqrt(variance + self.eps)
+        if self.weight is not None:
+            normalized = normalized * self.weight
+        if self.bias is not None:
+            normalized = normalized + self.bias
+        return normalized
+
+
 class rbf_emb(nn.Module):
     r_max: float
     prefactor: float
@@ -103,7 +126,7 @@ class NeighborEmb(MessagePassing):
         super(NeighborEmb, self).__init__(aggr="add")
         self.embedding = nn.Embedding(95, hid_dim)
         self.hid_dim = hid_dim
-        self.ln_emb = nn.LayerNorm(hid_dim, elementwise_affine=False)
+        self.ln_emb = _LayerNorm(hid_dim, elementwise_affine=False)
 
     def forward(
         self, z: Tensor, s: Tensor, edge_index: Tensor, embs: Tensor, use_fused_ops: bool = False
@@ -130,7 +153,7 @@ class S_vector(MessagePassing):
         super(S_vector, self).__init__(aggr="add")
         self.hid_dim = hid_dim
         self.lin1 = nn.Sequential(
-            nn.Linear(hid_dim, hid_dim), nn.LayerNorm(hid_dim, elementwise_affine=False), nn.SiLU()
+            nn.Linear(hid_dim, hid_dim), _LayerNorm(hid_dim, elementwise_affine=False), nn.SiLU()
         )
 
     def forward(
@@ -218,7 +241,7 @@ class EquiMessagePassing(MessagePassing):
             nn.Linear(hidden_channels, hidden_channels * 3),
         )
         self.rbf_proj = nn.Linear(num_radial, hidden_channels * 3)
-        self.x_layernorm = nn.LayerNorm(hidden_channels)
+        self.x_layernorm = _LayerNorm(hidden_channels)
         self.diagonal = nn.Sequential(
             nn.Linear(hidden_channels * 3, hidden_channels_chi // 2),
             nn.SiLU(),
@@ -229,9 +252,9 @@ class EquiMessagePassing(MessagePassing):
         self.has_norm_after_flag = has_norm_after_flag
 
         if self.has_norm_after_flag:
-            self.dx_layer_norm = nn.LayerNorm(self.angle_dim)
+            self.dx_layer_norm = _LayerNorm(self.angle_dim)
         if self.has_norm_before_flag:
-            self.dx_layer_norm = nn.LayerNorm(self.angle_dim + self.hidden_channels)
+            self.dx_layer_norm = _LayerNorm(self.angle_dim + self.hidden_channels)
 
         self.dropout = nn.Dropout(p=0.5)
         self.diachi1 = torch.nn.Parameter(torch.randn((self.chi1), device=self.device))
@@ -529,7 +552,7 @@ class AlphaNet(nn.Module):
         # Same-dtype kernels; scalarization supports force/stress training.
         self.use_fused_ops = bool(getattr(config, "use_fused_ops", False))
 
-        self.z_emb_ln = nn.LayerNorm(config.hidden_channels, elementwise_affine=False)
+        self.z_emb_ln = _LayerNorm(config.hidden_channels, elementwise_affine=False)
         self.z_emb = Embedding(95, config.hidden_channels)
         self.kernel1 = torch.nn.Parameter(
             torch.randn((config.hidden_channels, self.chi1 * 2), device=self.device)
