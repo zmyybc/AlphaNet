@@ -1,0 +1,2 @@
+# Install LAMMPS and the appropriate matching accelerator runtime separately.
+-e .[lammps]

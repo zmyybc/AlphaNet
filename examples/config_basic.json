@@ -1,0 +1,48 @@
+{
+  "data": {
+    "root": "dataset/",
+    "dataset_name": "cu_demo",
+    "target": "energy_force",
+    "train_size": 8,
+    "valid_size": 2,
+    "test_size": 2,
+    "seed": 42
+  },
+  "model": {
+    "name": "Alphanet",
+    "num_layers": 2,
+    "hidden_channels": 64,
+    "num_radial": 8,
+    "cutoff": 4,
+    "compute_forces": true,
+    "compute_stress": false,
+    "use_pbc": true,
+    "has_dropout_flag": false,
+    "smooth_angle": false,
+    "phase_width": 0.5,
+    "moment_strength": 0.02,
+    "moment_l3": 0.02,
+    "moment_l4": 0.02,
+    "cinf": true,
+    "smooth_cutoff": true,
+    "reduce_mode": "sum",
+    "use_fused_ops": false,
+    "dtype": "32",
+    "zbl": false
+  },
+  "train": {
+    "epochs": 2,
+    "batch_size": 2,
+    "vt_batch_size": 2,
+    "lr": 0.0005,
+    "optimizer": "adamw",
+    "scheduler": "steplr",
+    "energy_coef": 1,
+    "force_coef": 10,
+    "stress_coef": 0,
+    "device": "cpu",
+    "save_dir": "runs/basic",
+    "log_dir": "runs/basic",
+    "disable_tqdm": true
+  }
+}

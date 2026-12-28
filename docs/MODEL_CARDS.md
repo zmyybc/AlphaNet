@@ -1,0 +1,48 @@
+# Model status and input files
+
+**No pretrained weights are published with this code update.** The four identifiers below select validation systems. Local files are inputs supplied by the user. Their names do not certify their training data, accuracy or provenance. Check availability without any network access with `alpha-download --list`.
+
+| Identifier | Local validation file under `weights/` | Test case |
+| --- | --- | --- |
+| `omat24` | `alphanet-omat24.safetensors` | Periodic silicon |
+| `mptrj-salex` | `alphanet-mptrj-salex.safetensors` | Rock salt NaCl |
+| `omc25` | `alphanet-omc25.safetensors` | Periodic benzene |
+| `aqcat25` | `alphanet-aqcat25.safetensors` | CO on Pt(111) |
+
+## Loading and verification
+
+For normal inference supply a path directly. The [CPU example](../README.md#install) generates a small copper checkpoint locally.
+
+```python
+from alphanet.checkpoints import load_model
+
+model, cfg = load_model("runs/cu.safetensors", device="cpu", precision="64")
+print(cfg.cinf, cfg.phase_width)
+print(cfg.moment_strength, cfg.moment_l3, cfg.moment_l4)
+```
+
+Use [validation scripts](benchmarks.md) to test a candidate against the corresponding four-layer architecture. These scripts calculate a SHA-256 digest from the input. For a published model the downloader also checks the expected byte length and pinned SHA-256 before replacing a file. It refuses requests for a pending model without accessing the network. Use only trusted files.
+
+## Architecture and limits
+
+The [four-layer template](../examples/config_pretrained.json) uses 176 hidden channels, eight radial features, scalar sum readout and a 5 Å cutoff. It retains a single scalar per phase channel. [C∞ continuation](phase.md) uses a 0.5 rad half-width. Degree 2, 3 and 4 shell terms each contribute to the energy with a fixed coefficient of 0.02 eV/Å². `apply_zbl=false` disables the extra pair energy even when a checkpoint carries the six ZBL constants.
+
+Choose the model by chemical coverage and training conditions. Validate total energies, forces, stress and configurations near the edges of the intended domain. For surface chemistry, check adsorption states and reaction paths independently. Molecular stress in a vacuum cell depends on the volume. Overlap or severe compression may overflow floating-point arithmetic. ASE and the LAMMPS bridges reject nonfinite predictions. A finite prediction can still be outside the domain of the model.
+
+## Training history and attribution
+
+The following data sources describe the intended model families. Cite the data actually used in a training run, record its split and keep full training states separate from inference exports.
+
+**OMat24.** Credit the FAIR Chemistry team and the [Open Materials 2024 dataset](https://huggingface.co/datasets/facebook/OMAT24) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
+**AQCat25.** Use the [AQCat25 dataset](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset) for surface reactions. Credit SandboxAQ and the authors of the [AQCat25 paper](https://www.nature.com/articles/s41524-026-02099-6). Consult the dataset's terms, including [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). See [SandboxAQ's terms](https://www.sandboxaq.com/aqcat25) for commercial inquiries.
+
+**MPtrj+sAlex.** Credit [the Materials Project and Jain et al.](https://pubs.aip.org/aip/apm/article/1/1/011002/119685/Commentary-The-Materials-Project-A-materials), [MPtrj](https://docs.materialsproject.org/services/ml-and-ai-applications/mptrj) and [Deng et al.](https://doi.org/10.1038/s42256-023-00716-3), [Alexandria](https://alexandria.icams.rub.de/about.html) and [sAlex](https://huggingface.co/datasets/colabfit/sAlex_train). Alexandria and the linked sAlex subset carry [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [MPtrj archive record](https://api.figshare.com/v2/articles/23713842) lists no separate license. Consult the [Materials Project terms](https://materialsproject.org/about/terms) for its source data. Check the applicable data terms before redistribution.
+
+**OMC25.** Credit the FAIR Chemistry team and [Open Molecular Crystals 2025](https://huggingface.co/facebook/OMC25). The dataset is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). FAIR Chemistry's own model checkpoints have separate terms.
+
+
+
+## Publishing a checkpoint
+
+Record the training lineage, selected step, validation protocol and allowed uses. Export a self-contained inference file with `alpha-freeze`, verify its embedded settings and check energy, force and stress predictions after reloading it. Publish only the verified inference tensors and configuration. Keep optimizer states, raw data, paths and run metadata out of release attachments.

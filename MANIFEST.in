@@ -1,0 +1,7 @@
+include LICENSE README.md CONTRIBUTING.md zbl.md mliap_lammps.md
+include run_lammps.py requirements.txt lmp_requirements.txt
+recursive-include docs *.md *.png *.patch *.json *.csv
+recursive-include examples *.py *.json *.in
+recursive-include scripts *.py
+recursive-include tests *.py
+global-exclude *.py[cod] *.so *.pyd *.safetensors *.ckpt *.pth *.pt *.pkl *.dat *.log
