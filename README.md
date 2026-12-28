@@ -27,6 +27,8 @@ The [dataset generator](examples/make_dataset.py) produces 12 distorted copper c
 
 The supplied training configurations use a scalar phase continuation with a half-width of 0.5 rad and flat joins at the radial cutoff. Second, third and fourth angular moments add a rotationally invariant energy. Each coefficient is **0.02 eV/Å²**. These terms share a single sum over neighbors and add no learned tensors. Forces and stress follow from the same total energy.
 
+With `normalized_fte=true`, each atom's vector projections are normalized before multiplication. This preserves equivariance and [bounds the increments](docs/phase.md#normalized-feature-interactions) added at each layer. No statistics are shared across atoms or structures.
+
 The [smoothness derivation](docs/phase.md) assumes real arithmetic, fixed composition, distinct nuclei, a regular periodic cell, complete neighborhoods and evaluation mode. Use native double precision to check derivatives. Always validate the potential on representative structures. [Harmonic response](docs/phonons.md) and [elastic response](docs/phonons.md#check-homogeneous-strain-separately) test additional properties.
 
 ## Resume or convert a model
@@ -35,11 +37,11 @@ Keep the original checkpoint. For a compatible scalar model with smooth radial c
 
 ```bash
 alpha-freeze -m runs/scalar.safetensors -o runs/smooth.safetensors \
-  --smooth-cutoff --phase-width 0.5 --cinf \
+  --smooth-cutoff --phase-width 0.5 --cinf --normalized-fte \
   --moment-strength 0.02 --moment-l3 0.02 --moment-l4 0.02
 ```
 
-To carry optimizer state, global step and schedule through the switch, see the [one-time migration](docs/training.md#switch-a-scalar-checkpoint-to-the-continuous-phase) for full Lightning checkpoints. Ordinary resume checks that model settings match.
+To carry optimizer state, global step and schedule through the switch, see the [one-time migration](docs/training.md#switch-a-scalar-checkpoint-to-the-continuous-phase) for full Lightning checkpoints. To change only the interaction and message normalization, set `normalized_fte=true` in the model configuration and pass `--continue-fte` on the first resume. Ordinary resume checks that model settings match.
 
 ## Predict from a structure file
 

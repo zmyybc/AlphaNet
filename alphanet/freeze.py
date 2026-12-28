@@ -42,6 +42,11 @@ from alphanet.checkpoints import export_model, load_model
 )
 @click.option("--moment-l3", type=float, help="Signed third moment coefficient in eV/Å². Requires C∞.")
 @click.option("--moment-l4", type=float, help="Signed fourth moment coefficient in eV/Å². Requires C∞.")
+@click.option(
+    "--normalized-fte",
+    is_flag=True,
+    help="Use normalized feature interactions. Changes the potential without fitting.",
+)
 @click.option("--force", "-f", is_flag=True, help="Replace an existing output.")
 @click.option("--verbose", "-v", is_flag=True)
 def freeze_model(
@@ -55,6 +60,7 @@ def freeze_model(
     moment_strength,
     moment_l3,
     moment_l4,
+    normalized_fte,
     force,
     verbose,
 ):
@@ -70,10 +76,11 @@ def freeze_model(
         moment_strength=moment_strength,
         moment_l3=moment_l3,
         moment_l4=moment_l4,
+        normalized_fte=True if normalized_fte else None,
     )
     if any(value is not None for value in overrides.values()):
         click.echo(
-            "Changing the phase, cutoff or shell term can change energies and forces. Validate before MD.",
+            "Changing model settings can change energies and forces. Validate before MD.",
             err=True,
         )
     try:

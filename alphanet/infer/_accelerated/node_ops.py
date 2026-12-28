@@ -16,6 +16,7 @@ import triton.language as tl
 from torch.autograd.function import once_differentiable
 
 from alphanet.infer._accelerated.split_gemm import _run
+from alphanet.models.fte import interaction, projection_pair
 
 # Node linear layers, quantum matrix projection, fused complex normalization.
 VARIANTS = {
@@ -87,12 +88,17 @@ def _fte(self, x, vec):
     else:
         v = self.vec_proj(vec)
     v1, v2 = v.chunk(2, -1)
+    normalized = getattr(self, "normalized_fte", False)
+    if normalized:
+        v1, v2 = projection_pair(v1, v2, self.inv_sqrt_h, torch)
     weight = torch.cat((x, v1.square().sum(1)), dim=-1)
     if self._v32 is not None:
         a, b = self.xvec_proj(weight).chunk(2, -1)
     else:
         h = self.xvec_proj[1](self.xvec_proj[0](weight))
         a, b = F.linear(h, *self._fold32).chunk(2, -1)
+    if normalized:
+        return interaction(a, b, v1, v2, self.inv_sqrt_h, torch)
     ds = (a + (v1 * v2).sum(1) * self.inv_sqrt_h) * self.inv_sqrt_2
     return ds, b.unsqueeze(1) * v2
 

@@ -39,11 +39,13 @@ class Trainer(pl.LightningModule):
         *,
         continue_phase=False,
         continue_moments=False,
+        continue_fte=False,
     ):
         super().__init__()
         self.config = config
         self.continue_phase = continue_phase
         self.continue_moments = continue_moments
+        self.continue_fte = continue_fte
         self.model = model
         self.train_dataset = train_dataset
         self.valid_dataset = valid_dataset
@@ -60,11 +62,17 @@ class Trainer(pl.LightningModule):
 
     def on_load_checkpoint(self, checkpoint):
         cfg = self.config.model
-        if self.continue_phase or self.continue_moments:
+        if self.continue_phase or self.continue_moments or self.continue_fte:
             if not checkpoint.get("model_config") or not checkpoint.get("optimizer_states"):
                 raise ValueError(
                     "Continuation needs a full checkpoint with model_config and optimizer state"
                 )
+        if self.continue_fte:
+            if not cfg.normalized_fte:
+                raise ValueError("--continue-fte requires normalized_fte=true")
+            cfg = cfg.model_copy(update={"normalized_fte": False})
+        elif cfg.normalized_fte and not checkpoint.get("model_config"):
+            raise ValueError("Resuming with normalized_fte requires an embedded model_config")
         if self.continue_moments:
             if not has_moments(cfg):
                 raise ValueError("--continue-moments requires a nonzero target moment coefficient")

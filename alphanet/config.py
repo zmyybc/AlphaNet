@@ -109,6 +109,8 @@ class AlphaConfig(StrictConfig):
     phase_width: float = Field(default=0.0, ge=0.0, le=math.pi / 2, strict=True)
     # Flatten the angular, radial and normalization joins to all orders.
     cinf: bool = Field(default=False, strict=True)
+    # Site-local normalization of feature interactions. Absent in older checkpoints.
+    normalized_fte: bool = Field(default=False, strict=True)
     # Optional coefficients of second, third and fourth moments, in eV/Å².
     moment_strength: float = Field(default=0.0, ge=0.0, strict=True, allow_inf_nan=False)
     moment_l3: float = Field(default=0.0, strict=True, allow_inf_nan=False)

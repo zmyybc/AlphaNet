@@ -24,6 +24,7 @@
     "moment_l3": 0.02,
     "moment_l4": 0.02,
     "cinf": true,
+    "normalized_fte": true,
     "smooth_cutoff": true,
     "reduce_mode": "sum",
     "use_fused_ops": false,

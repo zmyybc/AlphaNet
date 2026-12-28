@@ -8,6 +8,7 @@ import torch
 from torch.autograd.function import once_differentiable
 
 from alphanet.models.alphanet import _fused_ops
+from alphanet.models.fte import scalar_channels, vector_message
 
 
 def _aggregate(
@@ -143,9 +144,14 @@ def tiled_layer(
         )
     if receivers is not None:
         dx, dv = dx[:receivers], dv[:receivers]
+    normalized = getattr(layer, "normalized_fte", False)
+    if normalized:
+        dv = vector_message(dv, layer.inv_sqrt_h, torch)
     if layer.has_norm_before_flag:
         dx = layer.dx_layer_norm(dx)
     dx, ds = dx.split((getattr(layer, "angle_dim", layer.chi1), layer.hidden_channels), -1)
+    if normalized and not layer.has_norm_before_flag:
+        ds = scalar_channels(ds, layer.inv_sqrt_h, torch)
     if last:
         # Preserve every phase contribution through the joint LayerNorm
         # above. The cosine and sine would only feed another message layer.

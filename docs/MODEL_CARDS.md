@@ -17,7 +17,7 @@ For normal inference supply a path directly. The [CPU example](../README.md#inst
 from alphanet.checkpoints import load_model
 
 model, cfg = load_model("runs/cu.safetensors", device="cpu", precision="64")
-print(cfg.cinf, cfg.phase_width)
+print(cfg.cinf, cfg.phase_width, cfg.normalized_fte)
 print(cfg.moment_strength, cfg.moment_l3, cfg.moment_l4)
 ```
 
@@ -25,7 +25,7 @@ Use [validation scripts](benchmarks.md) to test a candidate against the correspo
 
 ## Architecture and limits
 
-The [four-layer template](../examples/config_pretrained.json) uses 176 hidden channels, eight radial features, scalar sum readout and a 5 Å cutoff. It retains a single scalar per phase channel. [C∞ continuation](phase.md) uses a 0.5 rad half-width. Degree 2, 3 and 4 shell terms each contribute to the energy with a fixed coefficient of 0.02 eV/Å². `apply_zbl=false` disables the extra pair energy even when a checkpoint carries the six ZBL constants.
+The [four-layer template](../examples/config_pretrained.json) uses 176 hidden channels, eight radial features, scalar sum readout and a 5 Å cutoff. It retains a single scalar per phase channel. The template uses [normalized feature interactions](phase.md#normalized-feature-interactions). Record `normalized_fte` for each model because the same tensor shapes can describe different potentials. [C∞ continuation](phase.md) uses a 0.5 rad half-width. Degree 2, 3 and 4 shell terms each contribute to the energy with a fixed coefficient of 0.02 eV/Å². `apply_zbl=false` disables the extra pair energy even when a checkpoint carries the six ZBL constants.
 
 Choose the model by chemical coverage and training conditions. Validate total energies, forces, stress and configurations near the edges of the intended domain. For surface chemistry, check adsorption states and reaction paths independently. Molecular stress in a vacuum cell depends on the volume. Overlap or severe compression may overflow floating-point arithmetic. ASE and the LAMMPS bridges reject nonfinite predictions. A finite prediction can still be outside the domain of the model. In particular, success on a periodic crystal does not establish accuracy on isolated fragments. Include low-coordination structures in the [extrapolation checks](benchmarks.md#coordination-and-extrapolation) for any application involving desorption, bond breaking or free surfaces.
 

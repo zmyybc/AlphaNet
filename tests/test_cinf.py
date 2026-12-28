@@ -31,7 +31,7 @@ def test_training_examples_use_release_phase():
     for path in paths:
         cfg = AlphaConfig.model_validate(json.loads(path.read_text(encoding="utf-8"))["model"])
         assert cfg.cinf and cfg.phase_width == 0.5 and cfg.smooth_cutoff, path
-        assert not cfg.smooth_angle and not cfg.apply_zbl, path
+        assert not cfg.smooth_angle and not cfg.apply_zbl and cfg.normalized_fte, path
         assert cfg.moment_strength == cfg.moment_l3 == cfg.moment_l4 == 0.02, path
 
 
@@ -195,6 +195,7 @@ def test_edge_removal_preserves_energy_force_and_higher_derivatives(strength, l3
         smooth_cutoff=True,
         phase_width=width,
         cinf=True,
+        normalized_fte=width == 0.5,
         dtype="64",
     )
     model = AlphaNetWrapper(cfg).double().eval().requires_grad_(False)

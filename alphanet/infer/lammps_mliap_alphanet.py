@@ -110,6 +110,7 @@ class AlphaNetEdgeForcesWrapper(torch.nn.Module):
         self.smooth_cutoff = bool(getattr(model, "smooth_cutoff", False))
         self.phase_width = getattr(model, "phase_width", 0.0)
         self.cinf = getattr(model, "cinf", False)
+        self.normalized_fte = getattr(model, "normalized_fte", False)
         self.moment_strength = getattr(model, "moment_strength", 0.0)
         self.moment_l3 = getattr(model, "moment_l3", 0.0)
         self.moment_l4 = getattr(model, "moment_l4", 0.0)

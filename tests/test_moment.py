@@ -38,7 +38,8 @@ def test_moment_isotropic_and_deformed_shell():
     torch.testing.assert_close(energy(x), energy(x @ rot))
 
 
-def test_calibrated_ase_mliap_and_traced_agree(tmp_path):
+@pytest.mark.parametrize("normalize", [False, True])
+def test_calibrated_ase_mliap_and_traced_agree(tmp_path, normalize):
     torch.manual_seed(18)
     cfg = AlphaConfig(
         hidden_channels=32,
@@ -49,6 +50,7 @@ def test_calibrated_ase_mliap_and_traced_agree(tmp_path):
         phase_width=0.2,
         cinf=True,
         moment_strength=0.4,
+        normalized_fte=normalize,
         moment_l3=-0.15,
         moment_l4=0.25,
         dtype="64",

@@ -10,6 +10,7 @@ import math
 import jax
 import jax.numpy as jnp
 
+from alphanet.models.fte import interaction, projection_pair, scalar_channels, vector_message
 from alphanet.models.moment import has_moments, moment_energy
 from alphanet.models.phase import continued_phase, envelope, smooth_floor, weight_sum
 from alphanet.models.zbl_jax import zbl_interaction
@@ -23,9 +24,9 @@ def _mlp(p, name, x):
     return _linear(p, name + ".2", jax.nn.silu(_linear(p, name + ".0", x)))
 
 
-def _norm(x, p=None, name=""):
+def _norm(x, p=None, name="", eps=1e-5):
     centered = x - x.mean(axis=-1, keepdims=True)
-    y = centered * jax.lax.rsqrt((centered**2).mean(axis=-1, keepdims=True) + 1e-5)
+    y = centered * jax.lax.rsqrt((centered**2).mean(axis=-1, keepdims=True) + eps)
     if p is not None:
         y = y * p[name + ".weight"] + p[name + ".bias"]
     return y
@@ -67,6 +68,7 @@ def energy(p, graph, cfg, *, transport=None):
     z, vecs, dist = graph.z, graph.edge_vec, graph.edge_attr
     j, i = graph.edge_index
     n, h = z.shape[0], cfg.hidden_channels
+    normalized = getattr(cfg, "normalized_fte", False)
 
     def source(x):
         gathered = x[j]
@@ -117,12 +119,19 @@ def energy(p, graph, cfg, *, transport=None):
         phase = _phase(p, name, x, gate, cfg)
         agg = reduce(jnp.concatenate((phase, x), axis=-1) * weight)
         message = source(vec) * (v / math.sqrt(3))[:, None, :] + d[:, None, :] * direction[:, :, None]
-        vec = vec + reduce(message * weight[:, :, None] / math.sqrt(h))
+        update = reduce(message * weight[:, :, None] / math.sqrt(h))
+        if normalized:
+            update = vector_message(update, 1.0 / math.sqrt(h), jnp)
+        vec = vec + update
         if cfg.has_norm_before_flag:
-            agg = _norm(agg, p, name + "dx_layer_norm")
+            eps = 1.0 / agg.shape[-1] if normalized else 1e-5
+            agg = _norm(agg, p, name + "dx_layer_norm", eps)
         angle, delta = agg[:, :-h], agg[:, -h:]
+        if normalized and not cfg.has_norm_before_flag:
+            delta = scalar_channels(delta, 1.0 / math.sqrt(h), jnp)
         if cfg.has_norm_after_flag:
-            angle = _norm(angle, p, name + "dx_layer_norm")
+            eps = 1.0 / angle.shape[-1] if normalized else 1e-5
+            angle = _norm(angle, p, name + "dx_layer_norm", eps)
         angle = _linear(p, name + "scale2.0", angle)
         rotation = (jnp.cos(angle), jnp.sin(angle))
         s = s + delta
@@ -140,10 +149,17 @@ def energy(p, graph, cfg, *, transport=None):
         qr, qi = nr / norm, ni / norm
         name = f"FTEs.{k}."
         v1, v2 = jnp.split(_linear(p, name + "vec_proj", vec), 2, axis=-1)
+        if normalized:
+            v1, v2 = projection_pair(v1, v2, 1.0 / math.sqrt(h), jnp)
         scalar = jnp.concatenate((s, (v1**2).sum(1)), axis=-1)
         dx, dy, dv = jnp.split(_mlp(p, name + "xvec_proj", scalar), 3, axis=-1)
-        s = s + (dx + dy + (v1 * v2).sum(1) / math.sqrt(h)) / math.sqrt(2)
-        vec = vec + dv[:, None, :] * v2
+        if normalized:
+            ds, dvec = interaction(dx + dy, dv, v1, v2, 1.0 / math.sqrt(h), jnp)
+            s = s + ds
+            vec = vec + dvec
+        else:
+            s = s + (dx + dy + (v1 * v2).sum(1) / math.sqrt(h)) / math.sqrt(2)
+            vec = vec + dv[:, None, :] * v2
 
     output = _linear(p, "last_layer", s)
     output += _linear(p, "last_layer_quantum", jnp.concatenate((qr, qi), -1)) / cfg.main_chi1

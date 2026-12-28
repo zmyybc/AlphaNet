@@ -126,6 +126,7 @@ def load_model(
     moment_strength=None,
     moment_l3=None,
     moment_l4=None,
+    normalized_fte=None,
 ):
     """Return an evaluation wrapper and its resolved AlphaConfig.
 
@@ -135,7 +136,8 @@ def load_model(
     changes the evaluated potential. smooth_cutoff can explicitly change the
     treatment of the cutoff sphere. cinf selects flat joins. moment_strength,
     moment_l3 and moment_l4 set the optional second, third and fourth shell
-    moments. These options preserve all weight tensors.
+    moments. normalized_fte switches the feature interaction and message
+    normalization. These overrides preserve all weight tensors.
     """
     path = Path(path)
     state, embedded = _read(path)
@@ -149,6 +151,7 @@ def load_model(
         moment_strength=moment_strength,
         moment_l3=moment_l3,
         moment_l4=moment_l4,
+        normalized_fte=normalized_fte,
     )
     changes = {k: v for k, v in changes.items() if v is not None}
     if changes:
@@ -177,6 +180,7 @@ def export_model(
     moment_strength=None,
     moment_l3=None,
     moment_l4=None,
+    normalized_fte=None,
 ):
     """Write an inference-only safetensors file, dropping all trainer data."""
     output = Path(output)
@@ -195,6 +199,7 @@ def export_model(
         moment_strength=moment_strength,
         moment_l3=moment_l3,
         moment_l4=moment_l4,
+        normalized_fte=normalized_fte,
     )
     settings = cfg.model_dump(mode="json", exclude={"device"})
     weights = {k: v.detach().cpu().contiguous() for k, v in model.state_dict().items()}
