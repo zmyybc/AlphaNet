@@ -1,121 +1,37 @@
-# Flexible ZBL Potential (Ziegler–Biersack–Littmark Potential)
+# Smoothness and short-range repulsion
 
-## 1. Basic Idea
+The [four-layer training configuration](examples/config_pretrained.json) uses a C∞ continuation for the scalar angle, neighbor cutoff and normalization floors. Forces and stress follow from the same scalar energy. The [derivation and tests](docs/phase.md) specify the domain of this guarantee.
 
-The ZBL potential is a **screened Coulomb potential** widely used to describe short-range interactions between nuclei, especially in ion–solid collisions and radiation damage simulations.
+| Embedded setting | Value | Role |
+| --- | --- | --- |
+| `cinf` | `true` | Flatten joins to all orders |
+| `phase_width` | 0.5 radians | Half-width of the angular transition |
+| `smooth_cutoff` | `true` | Weight the local frame and both message types |
+| `smooth_angle` | `false` | Preserve the trained scalar channel count |
+| `moment_strength`, `moment_l3`, `moment_l4` | 0.02 eV/Å² each | Add fixed angular terms of orders 2, 3 and 4 |
+| `zbl` | `true` | Load the six constant buffers |
+| `apply_zbl` | `false` | Exclude explicit screened repulsion from the energy |
 
-The bare Coulomb interaction between two nuclei is:
+The buffers are present for state compatibility. The training configuration leaves the ZBL energy off. Validate short-range collisions separately.
 
-$$
-V_{\text{Coul}}(r) = \frac{Z_1 Z_2 e^2}{4\pi \epsilon_0  r}
-$$
+## ZBL term
 
-Due to the screening effect of the electron clouds, the actual interaction is reduced by a screening function $\phi(x)$:
+The available ZBL switch is C¹ at its outer boundary. The configuration rejects `apply_zbl=true` with `cinf=true`. For a separate fit with this short-range term, set the three moment coefficients to zero, `cinf=false`, `zbl=true` and `apply_zbl=true` from the start. This registers the buffers and adds a screened Coulomb interaction with a cosine switch to zero at 1 Å. The full directed neighbor graph counts each pair twice. The implementation assigns half of the pair energy to each direction, and differentiates the resulting total for forces and stress.
 
-$$
-V(r) = \frac{Z_1 Z_2 e^2}{4\pi \epsilon_0  r}  \phi\left(\frac{r}{a}\right)
-$$
+This option requires additive single-target energy, a cutoff of at least 1 Å, and no sigmoid. Use native PyTorch, JAX or native ML-IAP. Domain inference and the accelerated ML-IAP modes reject the explicit term. The [implementation](alphanet/models/zbl.py) validates nonnegative normalized weights, positive exponents and positive screening constants.
 
-where:  
-- $Z_1, Z_2$ are the atomic numbers,  
-- $r$ is the interatomic distance,  
-- $a$ is the screening length,  
-- $\phi(x)$ is a dimensionless screening function satisfying $\phi(0)=1$ and monotonically decreasing with $x$.  
+## Check a model
 
----
+Use a [compatible local OMat24 checkpoint](docs/MODEL_CARDS.md) with the smooth profile above.
 
-## 2. Screening Length
+```bash
+export ALPHANET_CHECKPOINT=weights/alphanet-omat24.safetensors
+python scripts/check_cutoff.py --output cutoff.json
+python scripts/check_continuity.py --refine 22 --output continuity.json
+```
 
-In the original ZBL potential, the screening length is defined as:
+## Reading the results
 
-$$
-a = 0.8854  a_0  (Z_1^{0.23} + Z_2^{0.23})^{-1}
-$$
+The first diagnostic moves one Si neighbor through 5 Å. It compares a rebuilt graph with a fixed graph retaining that pair. The two directed edges are removed together. Check that the energy and force differences decrease with the displacement and that retaining a pair at the cutoff agrees with deleting it. Use double precision to separate a discontinuity from floating-point noise.
 
-where:  
-- $a_0 = 0.529177  \text{Å}$ is the Bohr radius.  
-
-In a generalized form, adjustable parameters $\gamma, \alpha$ can be introduced:
-
-$$
-a = \gamma \cdot 0.8854  a_0  (Z_1^\alpha + Z_2^\alpha)^{-1}, 
-\quad \gamma > 0,  \alpha > 0
-$$
-
----
-
-## 3. Screening Function
-
-The original ZBL screening function is expressed as a weighted sum of four exponential terms:
-
-$$
-\phi(x) = \sum_{i=1}^4 w_i  \exp(-b_i x)
-$$
-
-with parameters:  
-
-$$
-\begin{aligned}
-w &= (0.1818,  0.5099,  0.2802,  0.02817) \\
-b &= (3.2,  0.9423,  0.4029,  0.2016)
-\end{aligned}
-$$
-
-These weights satisfy $\sum_i w_i = 1$, ensuring $\phi(0)=1$, so that the potential recovers the correct bare Coulomb limit as $r \to 0$.
-
----
-
-## 4. Generalized Form (fZBL)
-
-A more flexible version, the **fZBL potential**, extends the ZBL form:
-
-$$
-V(r) = \frac{Z_1 Z_2 e^2}{4\pi \epsilon_0  r}  \phi\left(\frac{r}{a}\right)
-$$
-
-with  
-- adjustable screening length:  
-
-$$
-a = \gamma \cdot 0.8854  a_0 (Z_1^\alpha + Z_2^\alpha)^{-1}
-$$
-
-- generalized screening function:  
-
-$$
-\phi(x) = \sum_{i=1}^M w_i  \exp(-b_i x^p)
-$$
-
-where:  
-- $M$: number of terms (default $M=4$, can be extended to 8 or more),  
-- $p > 0$: exponent power (default $p=1$),  
-- $w_i \geq 0,  \sum_i w_i = 1$,  
-- $b_i > 0$.  
-
-This allows fitting $\{w_i, b_i, \gamma, \alpha\}$ to ab initio or experimental data.  
-
-**We set M=8 and fit it on 6520 element pairs, calculated by VASP.**
-
----
-
-## 5. Units and Constants
-
-In atomistic simulations, it is convenient to work in **eV and Å** units:
-
-$$
-\frac{e^2}{4\pi \epsilon_0} = 14.399645  \text{eV·Å}
-$$
-
-Thus:  
-- $r$ is measured in Å,  
-- $V(r)$ is expressed in eV.  
-
----
-
-## 6. Key Properties
-
-- $\phi(0) = 1$: ensures the correct nuclear–nuclear Coulomb limit as $r \to 0$.  
-- $\phi(x)$ is monotonically decreasing: guarantees screening increases with distance.  
-- Flexible fitting: generalized ZBL (fZBL) can adapt to different materials (metals, alloys, molecular systems).  
-
----
+The second check scans water in a periodic box. It compares the energy increment against the integral of the force, tracks neighbor changes and refines the worst interval in each group. The [benchmark report](docs/benchmarks.md) explains what the residual measures.

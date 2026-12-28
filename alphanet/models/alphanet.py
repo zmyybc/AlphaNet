@@ -1,124 +1,121 @@
-
 import math
 from math import pi
-from typing import Optional, Tuple, List, NamedTuple
-from typing import Literal
+from typing import List, Optional, Tuple
+
 import torch
-from torch import nn
-from torch import Tensor
+from torch import Tensor, nn
 from torch.nn import Embedding
 from torch_geometric.nn.conv import MessagePassing
-from torch_scatter import scatter, scatter_add
+
 from alphanet.models.graph import GraphData
+from alphanet.models.moment import has_moments, torch_moment
+from alphanet.models.phase import continued_phase, envelope, smooth_floor, weight_sum
+from alphanet.models.zbl import pair_energy, register_zbl_buffers
+
+try:  # fused Triton ops (phase 3); reference path remains the fallback
+    from alphanet import ops as _fused_ops
+
+    if not _fused_ops.is_available():
+        _fused_ops = None
+except Exception:
+    _fused_ops = None
+
+
+def scatter(
+    src: torch.Tensor,
+    index: torch.Tensor,
+    dim: int = -1,
+    out: Optional[torch.Tensor] = None,
+    dim_size: Optional[int] = None,
+    reduce: str = "sum",
+) -> torch.Tensor:
+    """
+    Drop-in replacement for torch_scatter.scatter using native PyTorch functions.
+    """
+    if out is not None:
+        dim_size = out.size(dim)
+    else:
+        if dim_size is None:
+            dim_size = int(index.max()) + 1 if index.numel() > 0 else 0
+
+    out_size = list(src.size())
+    out_size[dim] = dim_size
+
+    if index.dim() != src.dim():
+        curr_dims = index.dim()
+        target_dims = src.dim()
+        for _ in range(target_dims - curr_dims):
+            index = index.unsqueeze(-1)
+        index = index.expand_as(src)
+
+    reduce = reduce.lower()
+
+    if reduce in ["sum", "add"]:
+        if out is None:
+            out = torch.zeros(out_size, dtype=src.dtype, device=src.device)
+        return out.scatter_add_(dim, index, src)
+
+    if reduce == "mean":
+        mode = "mean"
+        init_val = 0.0
+    elif reduce in ["min", "amin"]:
+        mode = "amin"
+        init_val = float("inf")
+    elif reduce in ["max", "amax"]:
+        mode = "amax"
+        init_val = float("-inf")
+    else:
+        raise ValueError(f"Unknown reduce mode: {reduce}")
+
+    if out is None:
+        out = torch.full(out_size, init_val, dtype=src.dtype, device=src.device)
+
+    out.scatter_reduce_(dim, index, src, reduce=mode, include_self=False)
+    return out
 
 
 class rbf_emb(nn.Module):
     r_max: float
     prefactor: float
 
-    def __init__(self,  num_basis=8, r_max = 5.0, trainable=True):
-        r"""Radial Bessel Basis, as proposed in DimeNet: https://arxiv.org/abs/2003.03123
-
-
-        Parameters
-        ----------
-        r_max : float
-            Cutoff radius
-
-        num_basis : int
-            Number of Bessel Basis functions
-
-        trainable : bool
-            Train the :math:`n \pi` part or not.
-        """
+    def __init__(self, num_basis=8, r_max=5.0, trainable=True):
         super(rbf_emb, self).__init__()
-
         self.trainable = trainable
         self.num_basis = num_basis
-
         self.r_max = r_max
         self.prefactor = 2.0 / self.r_max
 
-        bessel_weights = (
-            torch.linspace(start=1.0, end=num_basis, steps=num_basis) * math.pi
-        )
+        bessel_weights = torch.linspace(start=1.0, end=num_basis, steps=num_basis) * math.pi
         if self.trainable:
             self.bessel_weights = nn.Parameter(bessel_weights)
         else:
             self.register_buffer("bessel_weights", bessel_weights)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Evaluate Bessel Basis for input x.
-
-        Parameters
-        ----------
-        x : torch.Tensor
-            Input
-        """
         numerator = torch.sin(self.bessel_weights * x.unsqueeze(-1) / self.r_max)
-
         return self.prefactor * (numerator / x.unsqueeze(-1))
-        
-class _rbf_emb(nn.Module):
-    '''
-    modified: delete cutoff with r
-    '''
-
-    def __init__(self, num_rbf, rbound_upper, rbf_trainable=False):
-        super().__init__()
-        self.rbound_upper = rbound_upper
-        self.rbound_lower = 0
-        self.num_rbf = num_rbf
-        self.rbf_trainable = rbf_trainable
-        self.pi = pi
-        means, betas = self._initial_params()
-
-        self.register_buffer("means", means)
-        self.register_buffer("betas", betas)
-
-    def _initial_params(self):
-        start_value = torch.exp(torch.scalar_tensor(-self.rbound_upper))
-        end_value = torch.exp(torch.scalar_tensor(-self.rbound_lower))
-        means = torch.linspace(start_value, end_value, self.num_rbf)
-        betas = torch.tensor([(2 / self.num_rbf * (end_value - start_value)) ** -2] *
-                             self.num_rbf)
-        return means, betas
-
-    def reset_parameters(self):
-        means, betas = self._initial_params()
-        self.means.data.copy_(means)
-        self.betas.data.copy_(betas)
-
-    def forward(self, dist):
-        dist = dist.unsqueeze(-1)
-        rbounds = 0.5 * \
-                  (torch.cos(dist * self.pi / self.rbound_upper) + 1.0)
-        rbounds = rbounds * (dist < self.rbound_upper).float()
-        return rbounds * torch.exp(-self.betas * torch.square((torch.exp(-dist) - self.means)))
 
 
 class NeighborEmb(MessagePassing):
-    propagate_type = {
-        'x': Tensor,
-        'norm': Tensor
-    }
-    
+    propagate_type = {"x": Tensor, "norm": Tensor}
+
     def __init__(self, hid_dim: int):
-        super(NeighborEmb, self).__init__(aggr='add')
+        super(NeighborEmb, self).__init__(aggr="add")
         self.embedding = nn.Embedding(95, hid_dim)
         self.hid_dim = hid_dim
         self.ln_emb = nn.LayerNorm(hid_dim, elementwise_affine=False)
 
     def forward(
-        self,
-        z: Tensor,
-        s: Tensor,
-        edge_index: Tensor,
-        embs: Tensor
+        self, z: Tensor, s: Tensor, edge_index: Tensor, embs: Tensor, use_fused_ops: bool = False
     ) -> Tensor:
         s_neighbors = self.ln_emb(self.embedding(z))
-        s_neighbors = self.propagate(edge_index, x=s_neighbors, norm=embs)
+        if use_fused_ops and _fused_ops is not None and _fused_ops.supports(s_neighbors, embs):
+            direction = embs.new_ones((embs.shape[0], 1))
+            s_neighbors = _fused_ops.fused_gather_product(
+                s_neighbors, embs, direction, edge_index
+            ).squeeze(1)
+        else:
+            s_neighbors = self.propagate(edge_index, x=s_neighbors, norm=embs)
         s = s + s_neighbors
         return s
 
@@ -127,27 +124,32 @@ class NeighborEmb(MessagePassing):
 
 
 class S_vector(MessagePassing):
-    propagate_type = {
-        'x': Tensor,
-        'norm': Tensor
-    }
-    
+    propagate_type = {"x": Tensor, "norm": Tensor}
+
     def __init__(self, hid_dim: int):
-        super(S_vector, self).__init__(aggr='add')
+        super(S_vector, self).__init__(aggr="add")
         self.hid_dim = hid_dim
         self.lin1 = nn.Sequential(
-            nn.Linear(hid_dim, hid_dim),
-            nn.LayerNorm(hid_dim, elementwise_affine=False),
-            nn.SiLU())
+            nn.Linear(hid_dim, hid_dim), nn.LayerNorm(hid_dim, elementwise_affine=False), nn.SiLU()
+        )
 
     def forward(
         self,
         s: Tensor,
         v: Tensor,
         edge_index: Tensor,
-        emb: Tensor
+        emb: Tensor,
+        use_fused_ops: bool = False,
+        transport=None,
     ) -> Tensor:
         s = self.lin1(s)
+        if transport is not None:
+            source, target = edge_index
+            features = self.message(transport(s[source]), emb.unsqueeze(1) * v)
+            result = scatter(features, target, dim=0, dim_size=s.size(0))
+            return result.view(-1, 3, self.hid_dim)
+        if use_fused_ops and _fused_ops is not None and _fused_ops.supports(s, v, emb):
+            return _fused_ops.fused_gather_product(s, emb, v.squeeze(-1), edge_index)
         emb = emb.unsqueeze(1) * v
         v = self.propagate(edge_index, x=s, norm=emb)
         return v.view(-1, 3, self.hid_dim)
@@ -157,29 +159,34 @@ class S_vector(MessagePassing):
         a = norm.view(-1, 3, self.hid_dim) * x_j
         return a.view(-1, 3 * self.hid_dim)
 
-class EquiMessagePassing(MessagePassing):
 
+class EquiMessagePassing(MessagePassing):
     propagate_type = {
-        'xh': Tensor,
-        'vec': Tensor,
-        'rbfh_ij': Tensor,
-        'r_ij': Tensor
+        "xh": Tensor,
+        "vec": Tensor,
+        "rbfh_ij": Tensor,
+        "r_ij": Tensor,
+        "edge_mask": Optional[Tensor],
     }
 
     def __init__(
-            self,
-            hidden_channels,
-            num_radial,
-            hidden_channels_chi=96,
-            head: int = 16,
-            chi1: int = 32,
-            chi2: int = 8,
-            has_dropout_flag: bool = False,
-            has_norm_before_flag=True,
-            has_norm_after_flag=False,
-            complex_type = torch.complex64,
-            reduce_mode='sum',
-            device=torch.device('cuda') if torch.cuda.is_available() else torch.device("cpu")
+        self,
+        hidden_channels,
+        num_radial,
+        hidden_channels_chi=96,
+        head: int = 16,
+        chi1: int = 32,
+        chi2: int = 8,
+        has_dropout_flag: bool = False,
+        has_norm_before_flag=True,
+        has_norm_after_flag=False,
+        complex_type=torch.complex64,
+        reduce_mode="sum",
+        device=torch.device("cpu"),
+        *,
+        smooth_angle: bool = False,
+        smooth_cutoff: bool = False,
+        phase_width: float = 0.0,
     ):
         super(EquiMessagePassing, self).__init__(aggr="add", node_dim=0)
 
@@ -188,14 +195,22 @@ class EquiMessagePassing(MessagePassing):
         self.reduce_mode = reduce_mode
         self.chi1 = chi1
         self.chi2 = chi2
+        # smooth_angle carries the message phase as (cos, sin), doubling its width
+        self.smooth_angle = smooth_angle
+        self.phase_width = phase_width
+        self.smooth_cutoff = smooth_cutoff
+        self.angle_dim = 2 * chi1 if smooth_angle else chi1
         self.head = head
         self.hidden_channels = hidden_channels
         self.hidden_channels_chi = hidden_channels_chi
         self.scale = nn.Linear(self.hidden_channels, self.hidden_channels_chi * 2)
         self.num_radial = num_radial
+
         self.dir_proj = nn.Sequential(
-            nn.Linear(3 * self.hidden_channels + self.num_radial, self.hidden_channels * 3), nn.SiLU(inplace=True),
-            nn.Linear(self.hidden_channels * 3, self.hidden_channels * 3), )
+            nn.Linear(3 * self.hidden_channels + self.num_radial, self.hidden_channels * 3),
+            nn.SiLU(inplace=True),
+            nn.Linear(self.hidden_channels * 3, self.hidden_channels * 3),
+        )
 
         self.x_proj = nn.Sequential(
             nn.Linear(hidden_channels, hidden_channels),
@@ -214,28 +229,32 @@ class EquiMessagePassing(MessagePassing):
         self.has_norm_after_flag = has_norm_after_flag
 
         if self.has_norm_after_flag:
-            self.dx_layer_norm = nn.LayerNorm(self.chi1)
+            self.dx_layer_norm = nn.LayerNorm(self.angle_dim)
         if self.has_norm_before_flag:
-            self.dx_layer_norm = nn.LayerNorm(self.chi1 + self.hidden_channels)
+            self.dx_layer_norm = nn.LayerNorm(self.angle_dim + self.hidden_channels)
+
         self.dropout = nn.Dropout(p=0.5)
         self.diachi1 = torch.nn.Parameter(torch.randn((self.chi1), device=self.device))
         self.scale2 = nn.Sequential(
-            nn.Linear(self.chi1, hidden_channels//2),
+            nn.Linear(self.angle_dim, hidden_channels // 2),
         )
 
-        self.kernel_real = torch.nn.Parameter(torch.randn((self.head + 1, (self.hidden_channels_chi) // self.head, self.chi2)))
-        self.kernel_imag = torch.nn.Parameter(torch.randn((self.head + 1, (self.hidden_channels_chi) // self.head, self.chi2)))
-        
-        self.fc_mps = nn.Linear(self.chi1, self.chi1)#.to(torch.cfloat)
-        self.fc_dx = nn.Linear(self.chi1, hidden_channels)#.to(torch.cfloat)
-        self.dia = nn.Linear(self.chi1, self.chi1)#.to(torch.cfloat)
-      
+        self.kernel_real = torch.nn.Parameter(
+            torch.randn((self.head + 1, (self.hidden_channels_chi) // self.head, self.chi2))
+        )
+        self.kernel_imag = torch.nn.Parameter(
+            torch.randn((self.head + 1, (self.hidden_channels_chi) // self.head, self.chi2))
+        )
+
+        self.fc_mps = nn.Linear(self.chi1, self.chi1)
+        self.fc_dx = nn.Linear(self.chi1, hidden_channels)
+        self.dia = nn.Linear(self.chi1, self.chi1)
+
         self.unitary = torch.nn.Parameter(torch.randn((self.chi1, self.chi1), device=self.device))
         self.activation = nn.SiLU()
 
         self.inv_sqrt_3 = 1 / math.sqrt(3.0)
         self.inv_sqrt_h = 1 / math.sqrt(hidden_channels)
-        self.x_layernorm = nn.LayerNorm(hidden_channels)
 
         self.reset_parameters()
 
@@ -247,7 +266,6 @@ class EquiMessagePassing(MessagePassing):
         nn.init.xavier_uniform_(self.rbf_proj.weight)
         self.rbf_proj.bias.data.fill_(0)
         self.x_layernorm.reset_parameters()
-        
 
         nn.init.xavier_uniform_(self.dir_proj[0].weight)
         self.dir_proj[0].bias.data.fill_(0)
@@ -262,89 +280,176 @@ class EquiMessagePassing(MessagePassing):
         edge_rbf: Tensor,
         weight: Tensor,
         edge_vector: Tensor,
-        rope: Optional[Tensor] = None
+        rope: Optional[Tensor] = None,
+        edge_mask: Optional[Tensor] = None,
+        inference_only: bool = False,
+        transport=None,
     ) -> Tuple[Tensor, Tensor, Tensor]:
         if rope is not None:
-            real, imag = torch.split(x, [self.hidden_channels//2, self.hidden_channels//2], dim=-1)
-            dy_pre = torch.complex(real=real, imag=imag)
-            dy_pre = dy_pre* rope
-            x = torch.cat([dy_pre.real, dy_pre.imag], dim=-1)
-        xh = self.x_proj(self.x_layernorm(x))
+            # rope is a real tensor [N, hidden_channels]: first half cos(dx),
+            # second half sin(dx). Complex rotation (x_r + i x_i)(c + i s)
+            # carried out in real arithmetic (math-equivalent).
+            rc, rs = torch.split(rope, [self.hidden_channels // 2, self.hidden_channels // 2], dim=-1)
+            xr, xi = torch.split(x, [self.hidden_channels // 2, self.hidden_channels // 2], dim=-1)
+            x = torch.cat([xr * rc - xi * rs, xr * rs + xi * rc], dim=-1)
 
+        xh = self.x_proj(self.x_layernorm(x))
         rbfh = self.rbf_proj(edge_rbf)
         weight = self.dir_proj(weight)
         rbfh = rbfh * weight
-        # propagate_type: (xh: Tensor, vec: Tensor, rbfh_ij: Tensor, r_ij: Tensor)
-        dx, dvec = self.propagate(
-            edge_index,
-            xh=xh,
-            vec=vec,
-            rbfh_ij=rbfh,
-            r_ij=edge_vector,
-            size=None,
-            # rotation = unitary,
-        )
+
+        if transport is not None:
+            source, target = edge_index
+            fields = self.message(
+                transport(xh[source]), transport(vec[source]), rbfh, edge_vector, edge_mask
+            )
+            dx, dvec = self.aggregate(fields, target, None, xh.size(0))
+        # Fused atan2 requires a binary mask and the original scalar phase.
+        elif (
+            getattr(self, "use_fused_ops", False)
+            and _fused_ops is not None
+            and not self.training
+            and inference_only
+            and self.reduce_mode == "sum"
+            and _fused_ops.supports(
+                xh,
+                vec,
+                rbfh,
+                edge_vector,
+                *self.scale.parameters(),
+                *self.diagonal.parameters(),
+                self.kernel_real,
+                self.kernel_imag,
+                self.diachi1,
+                *self.dia.parameters(),
+                *self.fc_mps.parameters(),
+            )
+            and (edge_mask is None or _fused_ops.supports(edge_mask))
+            and not getattr(self, "smooth_angle", False)
+            and not getattr(self, "phase_width", 0.0)
+            and not getattr(self, "smooth_cutoff", False)
+        ):
+            # Fused message+aggregate (inference): per-edge MPS contraction,
+            # rank-1 dia, fc_mps, atan2 and the vector message all live in
+            # one kernel that accumulates straight into the node outputs —
+            # no [E,3H] gathers or [E,3,H] message tensors are materialized.
+            dx, dvec = _fused_ops.fused_equi_message(
+                self, xh, vec, rbfh, edge_vector, edge_index, edge_mask
+            )
+        elif (
+            getattr(self, "use_fused_ops", False)
+            and _fused_ops is not None
+            and _fused_ops.supports(xh, vec, rbfh, edge_vector)
+            and (edge_mask is None or _fused_ops.supports(edge_mask))
+        ):
+            source, target = edge_index
+            x_edge = (
+                xh[:, : self.hidden_channels].index_select(0, source) * rbfh[:, : self.hidden_channels]
+            )
+            kernel = self._scalar_message(x_edge, rbfh)
+            scalar_message = torch.cat([kernel, x_edge], dim=-1)
+            if edge_mask is not None:
+                scalar_message = scalar_message * edge_mask
+            dx = scatter(scalar_message, target, dim=0, dim_size=xh.shape[0], reduce=self.reduce_mode)
+            dvec = _fused_ops.fused_vector_message(xh, vec, rbfh, edge_vector, edge_index, edge_mask)
+        else:
+            dx, dvec = self.propagate(
+                edge_index,
+                xh=xh,
+                vec=vec,
+                rbfh_ij=rbfh,
+                r_ij=edge_vector,
+                edge_mask=edge_mask,
+                size=None,
+            )
+
         if self.has_norm_before_flag:
             dx = self.dx_layer_norm(dx)
 
-        dx, dy = torch.split(dx, [self.chi1, self.hidden_channels], dim=-1)
+        dx, dy = torch.split(dx, [getattr(self, "angle_dim", self.chi1), self.hidden_channels], dim=-1)
 
         if self.has_norm_after_flag:
             dx = self.dx_layer_norm(dx)
 
         dx = self.scale2(dx)
+        # next-layer rope as a real tensor [N, hidden_channels]:
+        # equivalent to complex(cos(dx), sin(dx))
+        dx = torch.cat([torch.cos(dx), torch.sin(dx)], dim=-1)
 
-        dx = torch.complex(torch.cos(dx), torch.sin(dx))
-        
         return dx, dy, dvec
 
-    def message(self, xh_j, vec_j, rbfh_ij, r_ij):
+    def _scalar_message(self, x, rbfh_ij):
+        # MPS contraction in real arithmetic (math-equivalent rewrite).
+        # Original: conv[e,k] = sum_{j,l} cat([ones, phi])[e,j,l] * K[j,l,k]
+        # with K = complex(kernel_real, kernel_imag)/sqrt(H/head) of shape
+        # [head+1, C, chi2]. The ones row (j=0) contributes the constant bias
+        # sum_l K[0,l,k]; the remaining rows form a real/imag GEMM pair over
+        # the flattened (j,l) axis, so no [E, head+1, C, chi2] tensor is built.
+        C = self.hidden_channels_chi // self.head
+        qr, qi = torch.split(self.scale(x), self.hidden_channels_chi, dim=-1)
+        if self.has_dropout_flag:
+            qr = self.dropout(qr)
+            qi = self.dropout(qi)
+
+        norm_factor = math.sqrt(self.hidden_channels // self.head)
+        Kr = (self.kernel_real / norm_factor).reshape(-1, self.chi2)
+        Ki = (self.kernel_imag / norm_factor).reshape(-1, self.chi2)
+        conv_r = torch.matmul(qr, Kr[C:]) - torch.matmul(qi, Ki[C:]) + Kr[:C].sum(0)
+        conv_i = torch.matmul(qr, Ki[C:]) + torch.matmul(qi, Kr[C:]) + Ki[:C].sum(0)
+
+        # dia(b) with b[e,k,l] = a[e,k]*diachi1[l] + 1 has an exact rank-1
+        # form: dia[e,k,m] = a[e,k]*u[m] + v[m], u = W@diachi1, v = W@1 + bias
+        # (u, v are edge-independent), so einsum('ik,ikl->il', conv, dia)
+        # collapses to two per-edge reductions and an outer product.
+        a = self.activation(self.diagonal(rbfh_ij))
+        u = torch.matmul(self.dia.weight, self.diachi1)
+        v = self.dia.weight.sum(1) + self.dia.bias
+        ker_r = (conv_r * a).sum(-1, keepdim=True) * u + conv_r.sum(-1, keepdim=True) * v
+        ker_i = (conv_i * a).sum(-1, keepdim=True) * u + conv_i.sum(-1, keepdim=True) * v
+
+        fr = self.fc_mps(ker_r)
+        fi = self.fc_mps(ker_i)
+        if getattr(self, "smooth_angle", False):
+            # (cos, sin) of the phase: continuous where atan2 jumps by 2*pi (negative real axis)
+            inv_r = torch.rsqrt(fr * fr + fi * fi + 1e-12)
+            kernel = torch.cat([fr * inv_r, fi * inv_r], dim=-1)
+        elif getattr(self, "phase_width", 0.0):
+            kernel = continued_phase(fi, fr, self.phase_width, torch, getattr(self, "cinf", False))
+        else:
+            # angle(complex(fc(re), fc(im))) == atan2(fc(im), fc(re))
+            kernel = torch.atan2(fi, fr)
+        return kernel
+
+    def message(self, xh_j, vec_j, rbfh_ij, r_ij, edge_mask: Optional[Tensor] = None):
         x, xh2, xh3 = torch.split(xh_j * rbfh_ij, self.hidden_channels, dim=-1)
         xh2 = xh2 * self.inv_sqrt_3
-        
-        real, imagine = torch.split(self.scale(x), self.hidden_channels_chi, dim=-1)
-        real = real.reshape(x.shape[0], self.head, (self.hidden_channels_chi) // self.head)
-        imagine = imagine.reshape(x.shape[0], self.head, (self.hidden_channels_chi) // self.head)
-        if self.has_dropout_flag:
-            real = self.dropout(real)
-            imagine = self.dropout(imagine)
-
-        # complex invariant quantum state
-        phi = torch.complex(real, imagine)
-        q = phi
-        a = torch.ones(q.shape[0], 1, (self.hidden_channels_chi) // self.head, device=self.device, dtype= self.complex_type)
-        kernel = (torch.complex(self.kernel_real, self.kernel_imag) / math.sqrt((self.hidden_channels) // self.head)).expand(q.shape[0], -1, -1, -1)
-        equation = 'ijl, ijlk->ik'
-        conv = torch.einsum(equation, torch.cat([a, q], dim=1), kernel.to( self.complex_type))
-        a = 1.0 * self.activation(self.diagonal(rbfh_ij))
-        b = a.unsqueeze(-1) * self.diachi1.unsqueeze(0).unsqueeze(0) + torch.ones(kernel.shape[0], self.chi2, self.chi1, device=self.device)
-        dia = self.dia(b)
-        equation = 'ik,ikl->il'
-        kernel = torch.einsum(equation, conv, dia.to(self.complex_type))
-        kernel_real,kernel_imag = kernel.real,kernel.imag
-        kernel_real,kernel_imag  = self.fc_mps(kernel_real),self.fc_mps(kernel_imag)
-        kernel = torch.angle(torch.complex(kernel_real, kernel_imag))
+        kernel = self._scalar_message(x, rbfh_ij)
         agg = torch.cat([kernel, x], dim=-1)
         vec = vec_j * xh2.unsqueeze(1) + xh3.unsqueeze(1) * r_ij.unsqueeze(2)
         vec = vec * self.inv_sqrt_h
 
+        if edge_mask is not None:
+            # Per-edge message weight [E, 1]. Static-shape mode: rbf_proj/dir_proj/scale/fc_mps carry biases,
+            # so out-of-cutoff edges produce nonzero messages; the 0/1 mask zeroes them (exactly reproduces the
+            # hard edge filtering). With smooth_cutoff the weight is the cosine envelope (already masked).
+            agg = agg * edge_mask
+            vec = vec * edge_mask.unsqueeze(-1)
+
         return agg, vec
 
     def aggregate(
-            self,
-            features: Tuple[torch.Tensor, torch.Tensor],
-            index: torch.Tensor,
-            ptr: Optional[torch.Tensor],
-            dim_size: Optional[int],
+        self,
+        features: Tuple[torch.Tensor, torch.Tensor],
+        index: torch.Tensor,
+        ptr: Optional[torch.Tensor],
+        dim_size: Optional[int],
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         x, vec = features
         x = scatter(x, index, dim=self.node_dim, dim_size=dim_size, reduce=self.reduce_mode)
-        vec = scatter(vec, index, dim=self.node_dim, dim_size=dim_size)
+        vec = scatter(vec, index, dim=self.node_dim, dim_size=dim_size, reduce="sum")
         return x, vec
 
-    def update(
-            self, inputs: Tuple[torch.Tensor, torch.Tensor]
-    ) -> Tuple[torch.Tensor, torch.Tensor]:
+    def update(self, inputs: Tuple[torch.Tensor, torch.Tensor]) -> Tuple[torch.Tensor, torch.Tensor]:
         return inputs
 
 
@@ -353,20 +458,16 @@ class FTE(nn.Module):
         super().__init__()
         self.hidden_channels = hidden_channels
 
-        self.vec_proj = nn.Linear(
-            hidden_channels, hidden_channels * 2, bias=False
-        )
+        self.vec_proj = nn.Linear(hidden_channels, hidden_channels * 2, bias=False)
         self.act = nn.SiLU()
         self.xvec_proj = nn.Sequential(
             nn.Linear(hidden_channels * 2, hidden_channels),
             nn.SiLU(),
-            nn.Linear(hidden_channels, hidden_channels * 3)
-         
+            nn.Linear(hidden_channels, hidden_channels * 3),
         )
 
         self.inv_sqrt_2 = 1 / math.sqrt(2.0)
         self.inv_sqrt_h = 1 / math.sqrt(hidden_channels)
-
         self.reset_parameters()
 
     def reset_parameters(self):
@@ -378,50 +479,29 @@ class FTE(nn.Module):
 
     def forward(self, x, vec):
         vec = self.vec_proj(vec)
-        vec1, vec2 = torch.split(
-            vec, self.hidden_channels, dim=-1
-        )
+        vec1, vec2 = torch.split(vec, self.hidden_channels, dim=-1)
 
-        scalar = torch.norm(vec1, dim=-2, p=1)
+        scalar = torch.sum(vec1**2, dim=-2)
         vec_dot = (vec1 * vec2).sum(dim=1)
         vec_dot = vec_dot * self.inv_sqrt_h
 
-        x_vec_h = self.xvec_proj(
-            torch.cat(
-                [x, scalar], dim=-1
-            )
-        )
-        xvec1, xvec2, xvec3 = torch.split(
-            x_vec_h, self.hidden_channels, dim=-1
-        )
+        x_vec_h = self.xvec_proj(torch.cat([x, scalar], dim=-1))
+        xvec1, xvec2, xvec3 = torch.split(x_vec_h, self.hidden_channels, dim=-1)
 
         dx = xvec1 + xvec2 + vec_dot
         dx = dx * self.inv_sqrt_2
 
         dvec = xvec3.unsqueeze(1) * vec2
-
         return dx, dvec
 
 
-class aggregate_pos(MessagePassing):
-
-    def __init__(self, aggr='mean'):
-        super(aggregate_pos, self).__init__(aggr=aggr)
-
-    def forward(self, vector, edge_index):
-        v = self.propagate(edge_index, x=vector)
-
-        return v
-
-
 class AlphaNet(nn.Module):
-    
-    def __init__(self, config, device=torch.device('cuda') if torch.cuda.is_available() else torch.device("cpu")):
+    def __init__(self, config, device=torch.device("cpu")):
         super(AlphaNet, self).__init__()
 
         self.device = device
         self.complex_type = torch.complex64 if config.dtype == "32" else torch.complex128
-        self.eps = config.eps
+        self.eps = 1e-9
         self.num_layers = config.num_layers
         self.hidden_channels = config.hidden_channels
         self.a = nn.Parameter(torch.ones(108) * config.a)
@@ -429,49 +509,58 @@ class AlphaNet(nn.Module):
         self.cutoff = config.cutoff
         self.readout = config.readout
         self.chi1 = config.main_chi1
-        
+        # getattr: configs pickled before these options existed lack the fields
+        self.smooth_angle = bool(getattr(config, "smooth_angle", False))
+        self.phase_width = getattr(config, "phase_width", 0.0)
+        self.cinf = getattr(config, "cinf", False)
+        self.moment_strength = getattr(config, "moment_strength", 0.0)
+        self.moment_l3 = getattr(config, "moment_l3", 0.0)
+        self.moment_l4 = getattr(config, "moment_l4", 0.0)
+        self.smooth_cutoff = bool(getattr(config, "smooth_cutoff", False))
+        if self.smooth_cutoff and config.reduce_mode != "sum":
+            # with mean/min/max aggregation a zero-weight message still changes the result
+            raise ValueError("smooth_cutoff requires reduce_mode='sum'")
+
         self.use_sigmoid = config.use_sigmoid
         self.num_targets = config.output_dim if config.output_dim != 0 else 1
         self.compute_forces = config.compute_forces
         self.compute_stress = config.compute_stress
+
+        # Same-dtype kernels; scalarization supports force/stress training.
+        self.use_fused_ops = bool(getattr(config, "use_fused_ops", False))
+
         self.z_emb_ln = nn.LayerNorm(config.hidden_channels, elementwise_affine=False)
         self.z_emb = Embedding(95, config.hidden_channels)
-        self.kernel1 = torch.nn.Parameter(torch.randn((config.hidden_channels, self.chi1 * 2), device=self.device))
+        self.kernel1 = torch.nn.Parameter(
+            torch.randn((config.hidden_channels, self.chi1 * 2), device=self.device)
+        )
         self.radial_emb = rbf_emb(config.num_radial, config.cutoff)
         self.radial_lin = nn.Sequential(
             nn.Linear(config.num_radial, config.hidden_channels),
             nn.SiLU(inplace=True),
-            nn.Linear(config.hidden_channels, config.hidden_channels))
-        self.pi = pi 
+            nn.Linear(config.hidden_channels, config.hidden_channels),
+        )
+        self.pi = pi
         self.neighbor_emb = NeighborEmb(config.hidden_channels)
         self.S_vector = S_vector(config.hidden_channels)
         self.lin = nn.Sequential(
             nn.Linear(3, config.hidden_channels // 4),
             nn.SiLU(inplace=True),
-            nn.Linear(config.hidden_channels // 4, 1))
-        
+            nn.Linear(config.hidden_channels // 4, 1),
+        )
+
         self.message_layers = nn.ModuleList()
         self.FTEs = nn.ModuleList()
         self.kernels_real = []
         self.kernels_imag = []
-        self.zbl = config.zbl
+        self.apply_zbl = bool(getattr(config, "apply_zbl", False))
+        self.zbl = config.zbl or self.apply_zbl
+        if self.apply_zbl and (
+            self.readout != "sum" or self.use_sigmoid or self.num_targets != 1 or self.cutoff < 1.0
+        ):
+            raise ValueError("apply_zbl needs additive single-target energies and cutoff >= 1 Å")
         if self.zbl:
-            M = 8
-            self.register_buffer('fzbl_w', torch.tensor([0.187,0.3769,0.189,0.081,0.003,0.037,0.0546,0.0715], dtype=torch.get_default_dtype()))
-            self.register_buffer('fzbl_b', torch.tensor([3.20,1.10,0.102,0.958,1.28,1.14,1.69,5], dtype=torch.get_default_dtype()))
-            # normalize weights just in case
-            with torch.no_grad():
-                w = getattr(self, 'fzbl_w')
-                w = w.clamp(min=0.0)
-                w = w / (w.sum() + 1e-12)
-                self.fzbl_w.copy_(w)
-
-            self.register_buffer('fzbl_gamma', torch.tensor(1.001, dtype=torch.get_default_dtype()))
-            self.register_buffer('fzbl_alpha', torch.tensor(0.6032, dtype=torch.get_default_dtype()))
-
-            # physics constants
-            self.register_buffer('fzbl_E2', torch.tensor(14.399645478425, dtype=torch.get_default_dtype()))  # eV·Å
-            self.register_buffer('fzbl_A0', torch.tensor(0.529177210903, dtype=torch.get_default_dtype()))    # Å
+            register_zbl_buffers(self, config)
 
         for _ in range(config.num_layers):
             self.message_layers.append(
@@ -485,23 +574,30 @@ class AlphaNet(nn.Module):
                     has_norm_before_flag=config.has_norm_before_flag,
                     has_norm_after_flag=config.has_norm_after_flag,
                     hidden_channels_chi=config.hidden_channels_chi,
-                    complex_type = self.complex_type,
+                    complex_type=self.complex_type,
                     device=device,
-                    reduce_mode=config.reduce_mode
+                    reduce_mode=config.reduce_mode,
+                    smooth_angle=self.smooth_angle,
+                    phase_width=getattr(config, "phase_width", 0.0),
+                    smooth_cutoff=self.smooth_cutoff,
                 )
             )
+            self.message_layers[-1].use_fused_ops = self.use_fused_ops
+            self.message_layers[-1].cinf = self.cinf
             self.FTEs.append(FTE(config.hidden_channels))
-            
+            self.FTEs[-1].phase_width = self.phase_width
+            self.FTEs[-1].cinf = self.cinf
+
             kernel_real = torch.randn((config.hidden_channels, self.chi1, self.chi1))
             kernel_imag = torch.randn((config.hidden_channels, self.chi1, self.chi1))
             self.kernels_real.append(kernel_real)
             self.kernels_imag.append(kernel_imag)
-            
+
         self.kernels_real = torch.nn.Parameter(torch.stack(self.kernels_real))
         self.kernels_imag = torch.nn.Parameter(torch.stack(self.kernels_imag))
         self.last_layer = nn.Linear(config.hidden_channels, self.num_targets)
         self.last_layer_quantum = nn.Linear(self.chi1 * 2, self.num_targets)
-        
+
         self.inv_sqrt_2 = 1 / math.sqrt(2.0)
         self.reset_parameters()
 
@@ -512,158 +608,257 @@ class AlphaNet(nn.Module):
         for layer in self.FTEs:
             layer.reset_parameters()
         self.last_layer.reset_parameters()
-        
+
         for layer in self.radial_lin:
-            if hasattr(layer, 'reset_parameters'):
+            if hasattr(layer, "reset_parameters"):
                 layer.reset_parameters()
         for layer in self.lin:
-            if hasattr(layer, 'reset_parameters'):
+            if hasattr(layer, "reset_parameters"):
                 layer.reset_parameters()
 
-    def forward(self, data: GraphData, prefix: str):
-      
+    def forward(
+        self,
+        data: GraphData,
+        prefix: str,
+        compute_forces: Optional[bool] = None,
+        compute_stress: Optional[bool] = None,
+        return_atom_energy: bool = False,
+        transport=None,
+    ):
+        # Harmonic response shifts the sender to its periodic image.
+        # Edge vectors already include the displacement of that image.
+        if transport is not None and getattr(self, "use_fused_ops", False):
+            raise ValueError("Use unfused operations for harmonic response")
+        compute_forces = self.compute_forces if compute_forces is None else compute_forces
+        compute_stress = self.compute_stress if compute_stress is None else compute_stress
         pos = data.pos
         batch = data.batch
         z = data.z.long()
         edge_index = data.edge_index
-        dist = data.edge_attr
         vecs = data.edge_vec
-        
+
+        edge_mask = data.edge_mask
+
+        if edge_mask is not None:
+            # Mask before taking a norm. Post-masking norm(0) alone leaves
+            # a singular Hessian in double backward through padded edges.
+            valid = edge_mask.reshape(-1, 1) > 0
+            safe_vecs = torch.where(valid, vecs, torch.ones_like(vecs))
+            dist = torch.linalg.norm(safe_vecs, dim=1)
+            dist = torch.where(valid.squeeze(-1), dist, torch.ones_like(dist))
+        else:
+            dist = torch.linalg.norm(vecs, dim=1)
         z_emb = self.z_emb_ln(self.z_emb(z))
         radial_emb = self.radial_emb(dist)
         radial_hidden = self.radial_lin(radial_emb)
-        rbounds = 0.5 * (torch.cos(dist * self.pi / self.cutoff) + 1.0)
+        width = getattr(self, "phase_width", 0.0)
+        cinf = getattr(self, "cinf", False)
+        rbounds = envelope(dist, self.cutoff, width, torch, cinf)
+        if edge_mask is not None:
+            # The cosine would rise again beyond the cutoff. On a static
+            # neighbor list a mask restores the exact
+            # hard-filtered value (zero). NeighborEmb/S_vector messages are
+            # proportional to radial_hidden and therefore vanish automatically.
+            rbounds = rbounds * edge_mask.squeeze(-1)
         radial_hidden = rbounds.unsqueeze(-1) * radial_hidden
 
-        s = self.neighbor_emb(z, z_emb, edge_index, radial_hidden)
-        vec = torch.zeros(s.size(0), 3, s.size(1), device=s.device)
-        
+        s = self.neighbor_emb(
+            z, z_emb, edge_index, radial_hidden, getattr(self, "use_fused_ops", False)
+        )
+        vec = s.new_zeros(s.size(0), 3, s.size(1))
+
         j = edge_index[0]
         i = edge_index[1]
         edge_diff = vecs
         edge_diff = edge_diff / (dist.unsqueeze(1) + self.eps)
-        mean = scatter(pos[edge_index[0]], edge_index[1], reduce='mean', dim=0)
-        
-        edge_cross = torch.cross(pos[i]-mean[i], pos[j]-mean[i])
-        edge_vertical = torch.cross(edge_diff, edge_cross)
-        edge_frame = torch.cat((edge_diff.unsqueeze(-1), edge_cross.unsqueeze(-1), edge_vertical.unsqueeze(-1)), dim=-1)
 
-        S_i_j = self.S_vector(s, edge_diff.unsqueeze(-1), edge_index, radial_hidden)
-        scalrization1 = torch.sum(S_i_j[i].unsqueeze(2) * edge_frame.unsqueeze(-1), dim=1)
-        scalrization2 = torch.sum(S_i_j[j].unsqueeze(2) * edge_frame.unsqueeze(-1), dim=1)
-        scalrization1[:, 1, :] = torch.abs(scalrization1[:, 1, :].clone())
-        scalrization2[:, 1, :] = torch.abs(scalrization2[:, 1, :].clone())
+        smooth_cutoff = getattr(
+            self, "smooth_cutoff", False
+        )  # absent in models pickled before this option
+        if smooth_cutoff:
+            # Envelope-weighted mean (rbounds is already masked): a neighbour at the cutoff has zero weight,
+            # so the frames of the other edges change continuously as it enters or leaves the cutoff sphere.
+            w = rbounds.unsqueeze(-1)
+            vec_sum = scatter(vecs * w, i, dim=0, dim_size=s.size(0), reduce="sum")
+            w_sum = weight_sum(
+                scatter(w, i, dim=0, dim_size=s.size(0), reduce="sum"), self.eps, width, torch, cinf
+            )
+            edge_vec_mean = vec_sum / w_sum
+        elif edge_mask is not None:
+            # Masked mean over valid edges only — skin edges must not pollute
+            # the local frames. dim_size is passed explicitly so no GPU->CPU
+            # sync happens (CUDA-graph capturable); rows beyond max(i) are
+            # zero and never gathered.
+            vec_sum = scatter(vecs * edge_mask, i, dim=0, dim_size=s.size(0), reduce="sum")
+            vec_cnt = scatter(edge_mask, i, dim=0, dim_size=s.size(0), reduce="sum").clamp(min=1.0)
+            edge_vec_mean = vec_sum / vec_cnt
+        else:
+            edge_vec_mean = scatter(vecs, i, reduce="mean", dim=0, dim_size=s.size(0))
+        edge_cross = torch.cross(vecs, edge_vec_mean[i], dim=-1)
+        edge_vertical = torch.cross(edge_diff, edge_cross, dim=-1)
+        edge_frame = torch.cat(
+            (edge_diff.unsqueeze(-1), edge_cross.unsqueeze(-1), edge_vertical.unsqueeze(-1)), dim=-1
+        )
 
-        scalar3 = (self.lin(torch.permute(scalrization1, (0, 2, 1))) + 
-                  torch.permute(scalrization1, (0, 2, 1))[:, :, 0].unsqueeze(2)).squeeze(-1) / math.sqrt(self.hidden_channels)
-        scalar4 = (self.lin(torch.permute(scalrization2, (0, 2, 1))) + 
-                  torch.permute(scalrization2, (0, 2, 1))[:, :, 0].unsqueeze(2)).squeeze(-1) / math.sqrt(self.hidden_channels)
-        
+        S_i_j = self.S_vector(
+            s,
+            edge_diff.unsqueeze(-1),
+            edge_index,
+            radial_hidden,
+            getattr(self, "use_fused_ops", False),
+            transport=transport,
+        )
+
+        if (
+            getattr(self, "use_fused_ops", False)
+            and _fused_ops is not None
+            and _fused_ops.supports(S_i_j, edge_frame, *self.lin.parameters())
+        ):
+            # Fused Triton kernel: frame projection + square + 3->H/4->1 MLP
+            # entirely in registers — eliminates the two [E,H,H/4] hidden
+            # blocks (the model's largest allocation) and their autograd
+            # copies. Math-identical to the reference block below.
+            scalar3, scalar4 = _fused_ops.fused_scalarization_mlp(
+                S_i_j,
+                edge_frame,
+                i,
+                j,
+                self.lin,
+                self.hidden_channels,
+                inference_only=(prefix != "train" and compute_forces),
+            )
+        else:
+            # Scalarization via bmm: out[e,f,h] = sum_d edge_frame[e,d,f] * S[e,d,h].
+            # Math-equivalent to the broadcast+sum form but never materializes the
+            # [E,3,3,H] product tensor; the frame-axis-1 square is written without
+            # in-place aliasing (cleaner for autograd).
+            frame_t = edge_frame.transpose(1, 2)
+            scalrization1 = torch.bmm(frame_t, S_i_j[i])
+            sender = S_i_j[j]
+            scalrization2 = torch.bmm(frame_t, sender if transport is None else transport(sender))
+            s1_0, s1_1, s1_2 = scalrization1.unbind(dim=1)
+            scalrization1 = torch.stack((s1_0, s1_1 * s1_1, s1_2), dim=1)
+            s2_0, s2_1, s2_2 = scalrization2.unbind(dim=1)
+            scalrization2 = torch.stack((s2_0, s2_1 * s2_1, s2_2), dim=1)
+
+            scalar3 = (
+                self.lin(torch.permute(scalrization1, (0, 2, 1)))
+                + torch.permute(scalrization1, (0, 2, 1))[:, :, 0].unsqueeze(2)
+            ).squeeze(-1) / math.sqrt(self.hidden_channels)
+            scalar4 = (
+                self.lin(torch.permute(scalrization2, (0, 2, 1)))
+                + torch.permute(scalrization2, (0, 2, 1))[:, :, 0].unsqueeze(2)
+            ).squeeze(-1) / math.sqrt(self.hidden_channels)
+
         edge_weight = torch.cat((scalar3, scalar4), dim=-1) * rbounds.unsqueeze(-1)
         edge_weight = torch.cat((edge_weight, radial_hidden, radial_emb), dim=-1)
-        
-        equation = 'ik,bi->bk'
-        quantum = torch.einsum(equation, self.kernel1, z_emb)
-        real, imagine = torch.split(quantum, self.chi1, dim=-1)
-        quantum = torch.complex(real, imagine)
 
-        rope = None
+        # Quantum state kept as a (q_real, q_imag) pair of real tensors —
+        # math-equivalent to the original complex representation, avoids
+        # complex GEMMs on a real-valued s (whose imaginary part is zero).
+        quantum = torch.matmul(z_emb, self.kernel1)
+        q_real, q_imag = torch.split(quantum, self.chi1, dim=-1)
+
+        rope: Optional[Tensor] = None
+        msg_weight: Optional[Tensor] = edge_mask
+        if smooth_cutoff:
+            msg_weight = rbounds.unsqueeze(-1)
         for id, (message_layer, fte) in enumerate(zip(self.message_layers, self.FTEs)):
-            if rope is None:
-                rope, ds, dvec = message_layer(s, vec, edge_index, radial_emb, edge_weight, edge_diff, None)
-            else:
-                rope, ds, dvec = message_layer(s, vec, edge_index, radial_emb, edge_weight, edge_diff, rope)
-            
+            rope, ds, dvec = message_layer(
+                s,
+                vec,
+                edge_index,
+                radial_emb,
+                edge_weight,
+                edge_diff,
+                rope,
+                msg_weight,
+                inference_only=(prefix != "train" and (compute_forces or not torch.is_grad_enabled())),
+                transport=transport,
+            )
+
             s = s + ds
             vec = vec + dvec
-            
-            kernel_real = self.kernels_real[id]
-            kernel_imag = self.kernels_imag[id]
-            equation = 'ikl,bi,bl->bk'
-            kerneli = torch.complex(kernel_real, kernel_imag)
-            quantum = torch.einsum(equation, kerneli, s.to(self.complex_type), quantum)
-            quantum = quantum / quantum.abs().to(self.complex_type)
-            
+
+            # new_q[b,k] = sum_{i,l} K[i,k,l] * s[b,i] * q[b,l] with
+            # K = kernels_real[id] + i*kernels_imag[id]: contract s first
+            # (two real GEMMs), then a batched mat-vec in real/imag parts.
+            Mr = torch.matmul(s, self.kernels_real[id].reshape(self.hidden_channels, -1)).view(
+                -1, self.chi1, self.chi1
+            )
+            Mi = torch.matmul(s, self.kernels_imag[id].reshape(self.hidden_channels, -1)).view(
+                -1, self.chi1, self.chi1
+            )
+            nr = torch.bmm(Mr, q_real.unsqueeze(-1)) - torch.bmm(Mi, q_imag.unsqueeze(-1))
+            ni = torch.bmm(Mr, q_imag.unsqueeze(-1)) + torch.bmm(Mi, q_real.unsqueeze(-1))
+            nr = nr.squeeze(-1)
+            ni = ni.squeeze(-1)
+            square = nr * nr + ni * ni
+            qnorm = torch.sqrt(smooth_floor(square, self.eps**2, torch, cinf) if width else square)
+            q_real = nr / (self.eps + qnorm)
+            q_imag = ni / (self.eps + qnorm)
+
             ds, dvec = fte(s, vec)
             s = s + ds
             vec = vec + dvec
 
-        s = self.last_layer(s) + self.last_layer_quantum(torch.cat([quantum.real, quantum.imag], dim=-1)) / self.chi1
-        V_graph = 0
-        if self.zbl:
-            r_e = dist
-            Z_j = z[j]
-            Z_i = z[i]
+        s = (
+            self.last_layer(s)
+            + self.last_layer_quantum(torch.cat([q_real, q_imag], dim=-1)) / self.chi1
+        )
 
-            # load constants (buffers) and cast to pos dtype/device
-            w = self.fzbl_w.to(device=s.device, dtype=s.dtype)        # (M,)
-            b = self.fzbl_b.to(device=s.device, dtype=s.dtype)        # (M,)
-            gamma = self.fzbl_gamma.to(device=s.device, dtype=s.dtype)
-            alpha = self.fzbl_alpha.to(device=s.device, dtype=s.dtype)
-            E2 = self.fzbl_E2.to(device=s.device, dtype=s.dtype)
-            A0 = self.fzbl_A0.to(device=s.device, dtype=s.dtype)
-
-            # compute screening length a per edge: a = gamma * 0.8854 * a0 / (Z1^alpha + Z2^alpha)
-            denom = torch.pow(Z_j, alpha) + torch.pow(Z_i, alpha)   # (E,)
-            denom = torch.clamp(denom, min=1e-12)
-            a_vals = gamma * 0.8854 * A0 / denom                    # (E,)
-            x = r_e / a_vals                                        # (E,)
-
-            # compute phi(x) = sum_i w_i * exp(-b_i * x)  (vectorized)
-            # exp(- x[:,None] * b[None,:]) -> (E, M)
-            exp_terms = torch.exp(- x.unsqueeze(1) * b.unsqueeze(0))   # (E, M)
-            phi_vals = exp_terms.matmul(w)                            # (E,)
-
-            # pair potential per edge: V_e = Z1*Z2 * E2 * phi / r
-            V_edge = (Z_j * Z_i * E2) * (phi_vals / r_e)              # (E,)
-            r_cut = 1.0  # you can make this self.fzbl_rcut buffer if you want configurable value
-
-            # compute taper coefficient: cosine cutoff (smooth)
-            # for r in [0, r_cut]: c = 0.5*(cos(pi * r / r_cut) + 1)
-            # for r >= r_cut: c = 0
-            # for safety, clamp r/r_cut in [0, 1]
-            xrc = (r_e / r_cut).clamp(min=0.0, max=1.0)   # (E,)
-            # cosine taper
-            c = 0.5 * (torch.cos(torch.pi * xrc) + 1.0)    # (E,)
-            # enforce zero beyond r_cut explicitly (cos already gives 0 at x=1 but clamp keeps numeric safe)
-            c = torch.where(r_e >= r_cut, torch.zeros_like(c), c)
-
-            # apply taper to edge potential
-            V_edge = V_edge * c
-            # aggregate edge energies to graph-level (use receiver node's batch index)
-            # use torch_scatter.scatter_add (or your existing scatter) to sum per-graph
-            
-            graph_idx = batch[i]  # map receiver node -> graph index (E,)
-            V_graph = scatter_add(V_edge, graph_idx, dim=0) / 2.0 
         if s.dim() == 2:
-            s = (self.a[z].unsqueeze(1) * s + self.b[z].unsqueeze(1))
+            s = self.a[z].unsqueeze(1) * s + self.b[z].unsqueeze(1)
         elif s.dim() == 1:
             s = (self.a[z] * s + self.b[z]).unsqueeze(1)
         else:
             raise ValueError(f"Unexpected shape of s: {s.shape}")
-        #print(s.shape, V_graph.shape, batch.shape)
-        s = scatter(s, batch, dim=0, reduce=self.readout).squeeze()#+ V_graph
-        #print(s.shape)
+
+        atom_energy = s.squeeze(-1) if s.dim() == 2 and s.size(-1) == 1 else s
+        if has_moments(self):
+            atom_energy = atom_energy + torch_moment(self, vecs, dist, i, z.numel(), edge_mask)
+        if getattr(self, "apply_zbl", False):
+            repulsion = pair_energy(self, dist, z[i], z[j])
+            if edge_mask is not None:
+                repulsion = repulsion * edge_mask.squeeze(-1)
+            atom_energy = atom_energy + 0.5 * scatter(repulsion, i, dim=0, dim_size=z.numel())
+        # dim_size from natoms metadata (== max(batch)+1) avoids the implicit
+        # index.max() GPU->CPU sync so the step stays CUDA-graph capturable.
+        total_energy = scatter(
+            atom_energy, batch, dim=0, dim_size=int(data.natoms.numel()), reduce=self.readout
+        ).squeeze()
+
         if self.use_sigmoid:
-            s = torch.sigmoid((s - 0.5) * 5)
-        #return s, None, None
-        if self.compute_forces and self.compute_stress:
-            
+            if return_atom_energy:
+                raise ValueError("Per-atom energy is not defined when sigmoid readout is enabled")
+            total_energy = torch.sigmoid((total_energy - 0.5) * 5)
+
+        if compute_stress:
             if data.displacement is not None:
-              stress, forces = self.cal_stress_and_force(s, pos, data.displacement, data.cell, prefix)
-              stress = stress.view(-1, 3)
+                stress, forces = self.cal_stress_and_force(
+                    total_energy, pos, data.displacement, data.cell, prefix
+                )
+                stress = stress.view(-1, 3)
+                if not compute_forces:
+                    forces = None
             else:
                 stress = None
                 forces = None
-            return s, forces, stress
-        elif self.compute_forces:
-            forces = self.cal_forces(s, pos, prefix)
-            return s, forces, None
-        return s, None, None
-    
-    def cal_forces(self, energy, positions, prefix: str = 'infer'):
- 
-        graph = (prefix == "train")
+            if return_atom_energy:
+                return total_energy, forces, stress, atom_energy
+            return total_energy, forces, stress
+        elif compute_forces:
+            forces = self.cal_forces(total_energy, pos, prefix)
+            if return_atom_energy:
+                return total_energy, forces, None, atom_energy
+            return total_energy, forces, None
+
+        if return_atom_energy:
+            return total_energy, None, None, atom_energy
+        return total_energy, None, None
+
+    def cal_forces(self, energy, positions, prefix: str = "infer"):
+        graph = prefix == "train"
         grad_outputs = torch.jit.annotate(List[Optional[torch.Tensor]], [torch.ones_like(energy)])
         forces = torch.autograd.grad(
             outputs=[energy],
@@ -671,15 +866,22 @@ class AlphaNet(nn.Module):
             grad_outputs=grad_outputs,
             create_graph=graph,
             retain_graph=graph,
-            allow_unused=True
+            allow_unused=True,
         )[0]
         assert forces is not None, "Gradient should not be None"
         return -forces
-    
-    def cal_stress_and_force(self, energy: Tensor,positions: Tensor, displacement: Optional[Tensor], cell: Tensor, prefix: str) -> Tuple[Tensor, Tensor]:
+
+    def cal_stress_and_force(
+        self,
+        energy: Tensor,
+        positions: Tensor,
+        displacement: Optional[Tensor],
+        cell: Tensor,
+        prefix: str,
+    ) -> Tuple[Tensor, Tensor]:
         if displacement is None:
-         raise ValueError("displacement cannot be None for stress calculation")      
-        graph = (prefix == "train")
+            raise ValueError("displacement cannot be None for stress calculation")
+        graph = prefix == "train"
         grad_outputs = torch.jit.annotate(List[Optional[torch.Tensor]], [torch.ones_like(energy)])
         output = torch.autograd.grad(
             [energy],
@@ -687,17 +889,14 @@ class AlphaNet(nn.Module):
             grad_outputs=grad_outputs,
             create_graph=graph,
             retain_graph=graph,
-            allow_unused=True
+            allow_unused=True,
         )
-        virial = output[0] if output[0] is not None else torch.zeros((3, 3), device=cell.device) 
+        virial = output[0] if output[0] is not None else torch.zeros_like(cell)
         assert virial is not None, "Virial tensor should not be None"
         volume = torch.abs(torch.linalg.det(cell))
         volume_expanded = volume.reshape(-1, 1, 1)
         stress = virial / volume_expanded
-        force =output[1]
-        
+        force = output[1]
+
         assert force is not None, "Forces tensor should not be None"
         return stress, -force
-
-
-

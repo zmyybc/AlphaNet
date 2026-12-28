@@ -1,3 +1,3 @@
-"""Version number."""
+"""AlphaNet atomistic potentials."""
 
-__version__ = "2024.4.10"
+__version__ = "0.2.0"

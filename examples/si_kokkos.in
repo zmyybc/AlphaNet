@@ -1,0 +1,24 @@
+# Rattled diamond silicon, 216 atoms, 0.5 fs per step.
+units metal
+atom_style atomic
+boundary p p p
+atom_modify map array sort 0 0.0
+newton on
+lattice diamond 5.435
+region box block 0 3 0 3 0 3
+create_box 1 box
+create_atoms 1 box
+mass 1 28.0855
+displace_atoms all random 0.02 0.02 0.02 3945 units box
+
+pair_style mliap/kk unified EXISTS 0
+pair_coeff * * Si
+neighbor 0.5 bin
+neigh_modify delay 0 every 1 check no
+
+velocity all create 100 472613 mom yes dist gaussian
+timestep 0.0005
+fix integrator all nve
+thermo 1
+thermo_style custom step atoms temp pe ke etotal press
+run 3

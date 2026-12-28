@@ -1,0 +1,25 @@
+--- a/src/KOKKOS/comm_kokkos.cpp
++++ b/src/KOKKOS/comm_kokkos.cpp
+@@ -33,6 +33,7 @@
+ #include "pair.h"
+ 
+ #include <Kokkos_Sort.hpp>
++#include <cstring>
+ 
+ using namespace LAMMPS_NS;
+ 
+@@ -109,6 +110,14 @@
+   forward_comm_classic = lmp->kokkos->forward_comm_classic;
+   forward_pair_comm_classic = lmp->kokkos->forward_pair_comm_classic;
+   reverse_pair_comm_classic = lmp->kokkos->reverse_pair_comm_classic;
++#ifdef LMP_KOKKOS_GPU
++  // ML-IAP exchanges may point into CUDA tensors. Pack on the device
++  // and use the host-staged MPI branch of forward/reverse_comm_device.
++  if (!lmp->kokkos->gpu_aware_flag && force->pair_style &&
++      std::strcmp(force->pair_style, "mliap/kk") == 0) {
++    forward_pair_comm_classic = reverse_pair_comm_classic = 0;
++  }
++#endif
+   forward_fix_comm_classic = lmp->kokkos->forward_fix_comm_classic;
+   reverse_comm_classic = lmp->kokkos->reverse_comm_classic;
+   exchange_comm_on_host = lmp->kokkos->exchange_comm_on_host;
