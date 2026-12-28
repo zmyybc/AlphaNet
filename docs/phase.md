@@ -8,6 +8,7 @@ from alphanet.checkpoints import load_model
 model, cfg = load_model("runs/cu.safetensors", precision="64")
 assert cfg.cinf and cfg.phase_width == 0.5 and cfg.smooth_cutoff
 assert not cfg.smooth_angle and not cfg.apply_zbl
+assert cfg.normalized_fte
 assert cfg.moment_strength == cfg.moment_l3 == cfg.moment_l4 == 0.02
 ```
 
@@ -15,6 +16,43 @@ assert cfg.moment_strength == cfg.moment_l3 == cfg.moment_l4 == 0.02
 
 Floating-point evaluations have roundoff. Domain decomposition can change summation order. Low-rank projections and mixed precision can change the computed potential or its derivatives. Use the unfused FP64 implementation for derivative checks. Smoothness alone gives no bound on the magnitude of a derivative or the sign of a Hessian eigenvalue.
 
+## Normalized feature interactions
+
+All training examples use `normalized_fte=true`. The [interaction](../alphanet/models/fte.py) acts on each atom separately. It has no learned scales, chemical rules, data statistics or extra losses.
+
+Let $H$ be the hidden width. Project the vector state into two banks $a,b$ of $H$ three-vectors each. A squared length enters the scalar network, a dot product enters the scalar residual, and a gate multiplies $b$ for the vector residual. With raw inputs a vector of size $r$ can contribute terms of order $r^2$ to the scalar and $r^3$ to the next vector. The next layer can multiply these terms again. Scalar channels also have a feedback path when the vector vanishes.
+
+For a bank $z$ of $n$ real components define
+
+$$
+q_n(z)=\frac{\lVert z\rVert_2^2}{n}, \qquad
+N_n(z)=\frac{z}{(1+q_n(z)^2/H)^{1/4}}.
+$$
+
+The scale uses only squared norms. Rotations and reflections commute with the map. The denominator is positive even at zero. For $t=q_n(z)^2/H$, the tangential and radial derivatives are $(1+t)^{-1/4}$ and $(1+t)^{-5/4}$. Both lie in $(0,1]$. The output length increases strictly along every ray. The leading correction near zero is fifth order. There is no clipping point.
+
+1. Sum all incoming vector messages for the atom, including all tiles, then apply $N_{3H}$ before the residual addition.
+2. Use $(a',b')=N_{6H}((a,b))$ before computing any squared length or dot product. The scalar network receives the current scalar state and the channelwise squared lengths of $a'$.
+3. Denote the three scalar network outputs by $u,v,g$. Update each channel $j$ with
+
+$$
+\Delta x_j = [N_H((u+v)/\sqrt{2})]_j + \frac{a'_j\cdot b'_j}{\sqrt{2H}}, \qquad
+\Delta V_j = [N_H(g)]_j\, b'_j.
+$$
+
+**Bound per atom.** Write $B=H^{1/4}$. The mean square after normalization is $q/\sqrt{1+q^2/H}<B^2$. Hence $\lVert a'\rVert_F^2+\lVert b'\rVert_F^2\le 6HB^2$. By Cauchy–Schwarz, the Euclidean norm of the vector of channelwise dot products is at most $\lVert a'\rVert_F\lVert b'\rVert_F\le 3HB^2$. The feature interaction therefore satisfies
+
+$$
+\lVert\Delta x\rVert_\infty \le \lVert\Delta x\rVert_2
+\le H^{3/4}+3H/\sqrt{2}, \qquad
+\frac{\lVert\Delta V\rVert_F}{\sqrt{3H}}\le \sqrt{2H}\,B^2 .
+$$
+
+At $H=176$ the largest absolute scalar increment from this interaction is below 422, regardless of the incoming features and finite weights in real arithmetic. The bound applies to the increment, so an existing large residual can persist.
+
+The scalar message has a separate residual addition. With `has_norm_before_flag=true`, LayerNorm over $D$ channels uses $\epsilon=1/D$. Before the learned affine transform this maps the centered message $c$ to $\sqrt{D}\,c/\sqrt{1+\lVert c\rVert^2}$. The learned affine scale and bias set a finite bound for that addition. Without joint LayerNorm the scalar message uses $N_H$ directly. Thus successive layers add bounded increments. This argument gives no bound on physical forces, floating-point overflow or the error in an extrapolated energy.
+
+A missing `normalized_fte` field preserves the existing checkpoint formula. To change only the interaction and message normalization, call `load_model(path, normalized_fte=True)` or explicitly [migrate a checkpoint](training.md#switch-a-scalar-checkpoint-to-the-continuous-phase).
 
 ## Third and fourth derivatives
 
@@ -32,11 +70,11 @@ The displacement parameter $s$ is in Å. The largest atomic displacement along t
 
 ## Reuse a checkpoint
 
-For a trusted scalar checkpoint with a compatible architecture, save a new file containing the smooth phase, radial cutoff and angular moment settings.
+For a trusted scalar checkpoint with a compatible architecture, save a new file containing the smooth phase, radial cutoff, normalized interactions and angular moment settings.
 
 ```bash
 alpha-freeze -m runs/last.ckpt -o runs/smooth.safetensors \
-  --smooth-cutoff --phase-width 0.5 --cinf \
+  --smooth-cutoff --phase-width 0.5 --cinf --normalized-fte \
   --moment-strength 0.02 --moment-l3 0.02 --moment-l4 0.02
 alpha-predict crystal.cif -m runs/smooth.safetensors --stress -o predictions.extxyz
 ```

@@ -29,6 +29,11 @@ from alphanet.config import All_Config
     help="With --resume, activate the configured angular moments on a checkpoint with none. Combine with --continue-phase for an uncontinued scalar model.",
 )
 @click.option(
+    "--continue-fte",
+    is_flag=True,
+    help="With --resume, explicitly enable normalized_fte on an existing unnormalized checkpoint.",
+)
+@click.option(
     "--ckpt_path",
     "--ckpt-path",
     type=click.Path(exists=True, dir_okay=False),
@@ -39,7 +44,17 @@ from alphanet.config import All_Config
     type=click.Path(exists=True, dir_okay=False),
     help="Initialize model weights with a fresh optimizer.",
 )
-def main(config, num_nodes, num_devices, resume, ckpt_path, finetune, continue_phase, continue_moments):
+def main(
+    config,
+    num_nodes,
+    num_devices,
+    resume,
+    ckpt_path,
+    finetune,
+    continue_phase,
+    continue_moments,
+    continue_fte,
+):
     """Train AlphaNet from a JSON CONFIG with data, model and train sections."""
     if resume != bool(ckpt_path):
         raise click.UsageError("--resume and --ckpt_path must be supplied together")
@@ -47,6 +62,8 @@ def main(config, num_nodes, num_devices, resume, ckpt_path, finetune, continue_p
         raise click.UsageError("--continue-phase requires --resume and --ckpt_path")
     if continue_moments and not resume:
         raise click.UsageError("--continue-moments requires --resume and --ckpt_path")
+    if continue_fte and not resume:
+        raise click.UsageError("--continue-fte requires --resume and --ckpt_path")
     if resume and finetune:
         raise click.UsageError("Choose either --finetune or --resume")
     try:
@@ -61,6 +78,7 @@ def main(config, num_nodes, num_devices, resume, ckpt_path, finetune, continue_p
             resume=resume,
             continue_phase=continue_phase,
             continue_moments=continue_moments,
+            continue_fte=continue_fte,
             ckpt_path=ckpt_path,
             finetune_path=finetune,
         )
