@@ -2,7 +2,8 @@
 
 Report two-sided energy and force differences along a straight displacement.
 The latent raw angles are diagnostic values. The model always evaluates its
-embedded smooth continuation.
+embedded smooth continuation. Add --derivatives to compare derivatives through
+order four to finite differences on the same path.
 """
 
 import argparse
@@ -137,10 +138,67 @@ def scan(model, atoms, seed=74):
             hook.remove()
 
 
+def directional_check(model, atoms, crossing):
+    """Compare E through d⁴E/ds⁴ on the same path, with s in angstroms."""
+    pos = torch.tensor(atoms.positions, dtype=torch.double)
+    z = torch.tensor(atoms.numbers, dtype=torch.long)
+    cell = pos.new_tensor(atoms.cell.array)[None]
+    batch = torch.zeros_like(z)
+    count = torch.tensor([len(z)])
+    rng = np.random.default_rng(crossing["random_seed"])
+    for _ in range(crossing["trial"] + 1):
+        dx = pos.new_tensor(rng.normal(size=pos.shape))
+        dx /= dx.norm(dim=1).max()
+
+    def derivatives(offset):
+        s = pos.new_tensor(crossing["center_A"] + offset, requires_grad=True)
+        y = model(
+            pos + s * dx,
+            z,
+            batch,
+            count,
+            cell,
+            prefix="train",
+            compute_forces=False,
+            compute_stress=False,
+        )[0].sum()
+        values = [float(y.detach())]
+        for order in range(1, 5):
+            (y,) = torch.autograd.grad(y, s, create_graph=order < 4)
+            values.append(float(y.detach()))
+        if not np.isfinite(values).all():
+            raise FloatingPointError(f"Nonfinite derivative at offset {offset}")
+        return np.array(values)
+
+    center = derivatives(0)
+    rows = []
+    for h in (1e-4, 1e-5, 1e-6):
+        left, right = derivatives(-h), derivatives(h)
+        # The difference of adjacent derivatives gives an independent
+        # check on each differentiation step, including the last one.
+        estimated = (right[:-1] - left[:-1]) / (2 * h)
+        rows.append(
+            dict(
+                offset_A=h,
+                left=left.tolist(),
+                right=right.tolist(),
+                absolute_difference=np.abs(right - left).tolist(),
+                central_difference=estimated.tolist(),
+                absolute_error=np.abs(estimated - center[1:]).tolist(),
+            )
+        )
+    return dict(orders=[0, 1, 2, 3, 4], center=center.tolist(), measurements=rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=Path("weights"))
     parser.add_argument("--models", nargs="+", choices=sorted(MODELS), default=sorted(MODELS))
+    parser.add_argument(
+        "--derivatives",
+        action="store_true",
+        help="Check through fourth order on CPU in FP64. Requires additional memory.",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     torch.set_num_threads(1)
@@ -156,7 +214,10 @@ def main():
         model.model.use_fused_ops = False
         for layer in model.model.message_layers:
             layer.use_fused_ops = False
-        row = scan(model, structure(name))
+        atoms = structure(name)
+        row = scan(model, atoms)
+        if args.derivatives:
+            row["directional_derivatives"] = directional_check(model, atoms, row)
         row["checkpoint_sha256"] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
         print(name, row["layer"], row["measurements"][-1], flush=True)
         result[name] = row
