@@ -10,7 +10,9 @@ This repository includes the smooth scalar model, training and export tools, ASE
 
 ## Pretrained models
 
-**Pending release.** The new AlphaNet checkpoints for OMat24, MPtrj + sAlex, OMC25 and AQCat25 will be released after training and validation. See [model status and data sources](docs/MODEL_CARDS.md) or run `alpha-download --list` to check availability. In the meantime, use a local checkpoint or try the [CPU example](#install).
+[Download AlphaNet weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-omc25.safetensors) trained on FAIR Chemistry’s [Open Molecular Crystals 2025 (OMC25)](https://huggingface.co/datasets/facebook/OMC25) dataset, or run `alpha-download omc25` after installation.
+
+See [model availability and data sources](docs/MODEL_CARDS.md).
 
 ## Zeolite dataset
 

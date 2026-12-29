@@ -15,7 +15,12 @@ BASE_URL = f"https://github.com/zmyybc/AlphaNet/releases/download/{RELEASE}"
 # only after pinning the final file size and SHA-256 of each inference file.
 MODELS = {
     name: {"filename": f"alphanet-{name}.safetensors", "sha256": None, "bytes": None}
-    for name in ("aqcat25", "mptrj-salex", "omat24", "omc25")
+    for name in ("aqcat25", "mptrj-salex", "omat24")
+}
+MODELS["omc25"] = {
+    "filename": "alphanet-omc25.safetensors",
+    "sha256": "3184470edc1f1c8098ee3390036b0e2a1b271816174c411cd78b065e6401215d",
+    "bytes": 19365356,
 }
 
 

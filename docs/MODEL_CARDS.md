@@ -1,12 +1,12 @@
 # Model status and input files
 
-**The new pretrained models are pending release.** Run `alpha-download --list` to check availability offline. The filenames below identify local inputs for the validation scripts. A matching filename alone cannot establish the provenance or accuracy of a checkpoint.
+Run `alpha-download omc25` to download the molecular crystal model. Run `alpha-download --list` to check availability offline.
 
 | Identifier | Weights | Local validation file under `weights/` | Test case |
 | --- | --- | --- | --- |
 | `omat24` | Pending release | `alphanet-omat24.safetensors` | Periodic silicon |
 | `mptrj-salex` | Pending release | `alphanet-mptrj-salex.safetensors` | Rock salt NaCl |
-| `omc25` | Pending release | `alphanet-omc25.safetensors` | Periodic benzene |
+| `omc25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-omc25.safetensors) | `alphanet-omc25.safetensors` | Periodic benzene |
 | `aqcat25` | Pending release | `alphanet-aqcat25.safetensors` | CO on Pt(111) |
 
 ## Zeolite dataset
@@ -15,12 +15,12 @@ The AlphaNet team created [The Zeolite Dataset](https://doi.org/10.6084/m9.figsh
 
 ## Loading and verification
 
-For normal inference supply a path directly. The [CPU example](../README.md#install) generates a small copper checkpoint locally.
+For inference, supply the path to the downloaded weights. The [CPU example](../README.md#install) generates a small copper checkpoint locally.
 
 ```python
 from alphanet.checkpoints import load_model
 
-model, cfg = load_model("runs/cu.safetensors", device="cpu", precision="64")
+model, cfg = load_model("weights/alphanet-omc25.safetensors", device="cpu", precision="64")
 print(cfg.cinf, cfg.phase_width, cfg.normalized_fte)
 print(cfg.moment_strength, cfg.moment_l3, cfg.moment_l4)
 ```
@@ -43,7 +43,7 @@ The following data sources describe the intended model families. Cite the data a
 
 **MPtrj+sAlex.** Credit [the Materials Project and Jain et al.](https://pubs.aip.org/aip/apm/article/1/1/011002/119685/Commentary-The-Materials-Project-A-materials), [MPtrj](https://docs.materialsproject.org/services/ml-and-ai-applications/mptrj) and [Deng et al.](https://doi.org/10.1038/s42256-023-00716-3), [Alexandria](https://alexandria.icams.rub.de/about.html) and [sAlex](https://huggingface.co/datasets/colabfit/sAlex_train). Alexandria and the linked sAlex subset carry [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [MPtrj archive record](https://api.figshare.com/v2/articles/23713842) lists no separate license. Consult the [Materials Project terms](https://materialsproject.org/about/terms) for its source data. Check the applicable data terms before redistribution.
 
-**OMC25.** Credit the FAIR Chemistry team and [Open Molecular Crystals 2025](https://huggingface.co/facebook/OMC25). The dataset is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). FAIR Chemistry's own model checkpoints have separate terms.
+**OMC25.** The AlphaNet molecular crystal model was trained on FAIR Chemistry’s [Open Molecular Crystals 2025 dataset](https://huggingface.co/datasets/facebook/OMC25) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Cite [Gharakhanyan et al.](https://doi.org/10.1038/s41597-026-06628-2) for the dataset.
 
 ## Publishing a checkpoint
 

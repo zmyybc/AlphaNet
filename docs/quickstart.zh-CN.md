@@ -1,6 +1,6 @@
 # AlphaNet 中文快速上手
 
-**新版预训练模型待发布。** OMat24、MPtrj + sAlex、OMC25 和 AQCat25 的权重将在训练和验证完成后发布。可查看[模型清单](MODEL_CARDS.md)，或运行 `alpha-download --list` 查询发布状态。下面的铜算例可在 CPU 上独立完成，无需下载权重。
+已发布基于 FAIR Chemistry 的 [Open Molecular Crystals 2025（OMC25）](https://huggingface.co/datasets/facebook/OMC25) 数据集训练的[分子晶体模型权重](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-omc25.safetensors)。安装后运行 `alpha-download omc25` 即可下载。其他模型的发布状态见[模型清单](MODEL_CARDS.md)。
 
 ## 自建数据集
 
