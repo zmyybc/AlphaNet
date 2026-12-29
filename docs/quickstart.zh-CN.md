@@ -78,9 +78,35 @@ print(atoms.get_forces())
 
 能量单位为 eV，力为 eV/Å。拟合过应力的模型可用 `atoms.get_stress()` 获取 ASE 顺序的应力，单位为 eV/Å³。批量处理自己的结构文件时，用 `alpha-predict input.extxyz --checkpoint runs/cu.safetensors -o output.extxyz`。请选择与元素和物理环境匹配的模型。
 
+## 单卡大体系加速
+
+对于三维周期、与坐标轴对齐的正交晶胞，可以用 [ASE 分块计算器](inference.md#single-gpu-domain-inference) 或 [LAMMPS 的 fix external 接口](../mliap_lammps.md#large-cells-with-fix-external)。每个原子都用同一套完整的 AlphaNet 模型。当前接口支持四层、176 个隐藏通道、8 个径向基函数的加和势。
+
+- **GPU 建图。** 按空间网格查找截断半径内的邻居，用压缩稀疏行格式存储邻接关系。每个分区只负责一组原子的能量，周围的原子提供消息传递所需的完整邻域。
+- **分块求力。** 随着消息传递逐层向中心推进，参与计算的范围逐步缩小。每个原子的能量只计一次。对分区能量求导时，边界外的原子也会受力，所有分区的贡献用 FP64 累加。
+- **融合计算。** 将消息生成和聚合放在同一个 GPU 内核中，减少中间张量的读写。默认的 `fp32` 使用单精度网络计算。`balanced` 和 `fast` 把矩阵乘法拆成三次 Tensor Core 运算，用 FP32 累加来近似单精度结果。切换预设前，在相同构型上比较能量、力和应力。
+- **控制显存。** 减小 `block` 能降低单次计算的激活内存，但会增加边界处的重复计算。`window` 控制每次从主机送入 GPU 的图分区数。`vram_gib` 为 PyTorch 活跃分配设置软目标。固定调度可启用 CUDA Graph 回放，减少重复启动内核的开销。回放与 `vram_gib` 需分别使用。
+
+### 运行千万原子硅基准
+
+按 [安装指南](installation.md) 和 [LAMMPS 指南](../mliap_lammps.md) 配置 Linux、CUDA 和单进程 LAMMPS。先用本地硅模型在 216 个原子上核对两种预设。下列命令在仓库根目录运行。
+
+```bash
+export ALPHANET_CHECKPOINT=weights/alphanet-omat24.safetensors
+python scripts/benchmark_domains.py --preset fp32 --repeat 3 --steps 1 --output si-fp32.json
+python scripts/benchmark_domains.py --preset fast --repeat 3 --steps 1 --output si-fast.json
+```
+
+[OMat24 权重](MODEL_CARDS.md)待发布。确认主机内存和显存预算后，将 `--repeat` 改为 108，金刚石硅超胞包含 10,077,696 个原子。`fast` 会自动选择 5 × 4 × 4 的体心立方空间分区网格。
+
+```bash
+python scripts/benchmark_domains.py --preset fast --repeat 108 --steps 3 --output si-10m.json
+```
+
+[基准指南](benchmarks.md#single-gpu-molecular-dynamics)说明如何核对初态和末态、记录每步耗时和显存。实际速度取决于 GPU、邻居数、模型配置和预设。
+
 ## 计算前的检查
 
 - [验证指南](benchmarks.md)包含逐阶导数、力与应力的差分验证、融合训练梯度、短时恒能动力学和单卡扩展测试。
 - [声子与弹性](phonons.md)用于检验势能面的曲率。函数平滑并不能保证给定构型处于局部极小值。
 - [CO/Pt(111) 示例](inference.md#co-on-pt111)需要用户提供适用的表面势。使用 AQCat25 时须遵守相应的[非商业许可条件](MODEL_CARDS.md)。
-- [LAMMPS 接口](../mliap_lammps.md)可用图分区在单卡上模拟较大体系。所有原子使用同一个模型，分区包括各层消息所需的邻居。先在小体系上核对能量、力、应力和显存，再扩大规模。

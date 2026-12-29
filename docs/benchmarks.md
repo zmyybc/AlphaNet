@@ -102,3 +102,16 @@ python scripts/frame_io.py native64.dat fast.dat --output fast-v64.json
 ```
 
 For a cubic diamond cell the atom count is `8 * repeat**3`. A repeat of 85 gives 4,913,000 atoms and 108 gives 10,077,696. Increase the repeat for both commands together. Before a large run, verify host memory and disk space as well as the GPU budget. Set `CUDA_VISIBLE_DEVICES` to one full GPU UUID and add `--monitor-ms 50` for a sampled device-memory trace. Use independent initial and final frame checks and report the actual number of completed integration steps. See [contributing](../CONTRIBUTING.md) for the measurement checklist.
+
+### Run the 10,077,696-atom case
+
+Use a compatible local checkpoint and the environment above. The `fast` preset selects a 5 × 4 × 4 body-centered cubic partition grid for this cell. This grid controls how the engine groups atoms in space. The simulated crystal is diamond Si.
+
+```bash
+python scripts/benchmark_domains.py --preset fast --repeat 108 --steps 3 \
+  --save-reference si-10m-initial.dat --save-last si-10m-final.dat --output si-10m.json
+```
+
+The report records the checkpoint digest, phase settings, GPU and domain schedule. Use `rows[1:]` for the integration steps and `wall_s` for the elapsed time per step. With `--monitor-ms 50`, check `memory_trace` for sampling errors and use `device_peak_bytes` for the sampled peak across the GPU.
+
+Compare runs with the same checkpoint and starting coordinates. For the C∞ model, the engine evaluates the continuous descriptor networks directly. Measure throughput for the model configuration in use.

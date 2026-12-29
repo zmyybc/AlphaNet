@@ -2,7 +2,7 @@
 
 # AlphaNet
 
-[Paper](https://www.nature.com/articles/s41524-025-01817-w) · [Documentation](docs/README.md) · [Pretrained models](#pretrained-models) · [Zeolite dataset](#zeolite-dataset) · [LAMMPS](mliap_lammps.md) · [中文快速上手](docs/quickstart.zh-CN.md)
+[Paper](https://www.nature.com/articles/s41524-025-01817-w) · [Documentation](docs/README.md) · [Pretrained models](#pretrained-models) · [Zeolite dataset](#zeolite-dataset) · [LAMMPS](mliap_lammps.md) · [Single-GPU acceleration](#single-gpu-acceleration-for-large-systems) · [中文快速上手](docs/quickstart.zh-CN.md)
 
 AlphaNet is a local-frame equivariant interatomic potential. It builds a local frame from atomic environments and uses matrix product state contractions to exchange many-body information. A scalar energy supplies forces and stress through differentiation.
 
@@ -78,9 +78,20 @@ print(atoms.get_forces())
 
 With a stress-trained model, `atoms.get_stress()` returns ASE Voigt components in eV/Å³. The [advanced example](examples/config_advanced.json) includes stress supervision.
 
+## Single-GPU acceleration for large systems
+
+AlphaNet can evaluate the full network on a large periodic cell one spatial domain at a time. The [single-GPU benchmark](docs/benchmarks.md#single-gpu-molecular-dynamics) includes a 10,077,696-atom silicon case with a locally supplied OMat24 checkpoint. The same engine supplies energies, forces and stress to ASE and drives LAMMPS through `fix external`.
+
+- **Build the neighbor graph on the GPU.** A CUDA cell list finds neighbors within the cutoff. The engine stores the directed graph in compressed sparse row format and groups nearby atoms into domains.
+- **Compute each site energy once.** A domain includes all neighbors needed by the message layers. The active region shrinks toward the owned atoms as the network advances. Differentiating their energy gives force contributions on both sides of each boundary. The engine accumulates those contributions in FP64.
+- **Reduce memory traffic.** Fused kernels combine message construction and aggregation. The default `fp32` preset uses FP32 network arithmetic. The `balanced` and `fast` presets use Tensor Core projections with FP32 accumulation and approximate the FP32 products. Compare energies, forces and stress on the same frames before choosing a preset.
+- **Control peak memory.** Reduce `block` to store fewer activations at once. Smaller domains repeat more work at their boundaries. Use `window` to stage parts of the graph from host memory, or `vram_gib` to set a soft target for live PyTorch allocations. Fixed schedules can use CUDA Graph replay.
+
+The [domain calculator](docs/inference.md#single-gpu-domain-inference) requires a fully periodic, axis-aligned orthorhombic cell and a compatible four-layer model. See the [LAMMPS example](mliap_lammps.md#large-cells-with-fix-external) for the launch options.
+
 ## Run LAMMPS
 
-For large cells, the single-GPU engine partitions the graph and includes the message-passing neighborhood of every owned atom. Each site uses the full AlphaNet potential. The [LAMMPS guide](mliap_lammps.md) covers ML-IAP, Kokkos, the external force interface and memory controls. The [benchmark guide](docs/benchmarks.md) explains how to check accuracy and memory use before increasing the system size.
+The [LAMMPS guide](mliap_lammps.md) covers both Kokkos ML-IAP and the single-GPU `fix external` callback.
 
 | Task | Start here |
 | --- | --- |
