@@ -15,7 +15,7 @@ This repository includes the smooth scalar model, training and export tools, ASE
 - **Molecular crystals** — [Download OMC25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors) or run `alpha-download omc25`. Trained on FAIR Chemistry’s [Open Molecular Crystals 2025 dataset](https://huggingface.co/datasets/facebook/OMC25).
 - **Surface catalysis** — [Download AQCat25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors) or run `alpha-download aqcat25`. Trained on SandboxAQ’s [AQCat25 dataset](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset) for noncommercial use under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
-See [model availability and data sources](docs/MODEL_CARDS.md).
+The **MPtrj-sAlex, OMat24 and OMC25** weights are released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The **AQCat25** weights are released under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). See [weight licenses](docs/WEIGHTS_LICENSE.md) and [model cards](docs/MODEL_CARDS.md).
 
 ## Zeolite dataset
 
@@ -107,7 +107,7 @@ The [LAMMPS guide](mliap_lammps.md) covers both Kokkos ML-IAP and the single-GPU
 
 ## Development and citation
 
-The code is distributed under [GNU GPL v3](LICENSE). Data and any supplied models have their own [attribution and use conditions](docs/MODEL_CARDS.md).
+The code is distributed under [GNU GPL v3](LICENSE). See the [pretrained weight licenses](docs/WEIGHTS_LICENSE.md) for attribution and reuse terms.
 
 If you use AlphaNet, cite [Yin et al., npj Computational Materials 11, 332 (2025)](https://doi.org/10.1038/s41524-025-01817-w) and the data sources for the weights you used.
 

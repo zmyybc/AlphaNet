@@ -7,7 +7,9 @@
 - [分子晶体模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors)使用 FAIR Chemistry 的 [OMC25 数据集](https://huggingface.co/datasets/facebook/OMC25)训练。运行 `alpha-download omc25` 下载。
 - [表面催化模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors)使用 SandboxAQ 的 [AQCat25 数据集](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset)训练。运行 `alpha-download aqcat25` 下载，仅限[非商业用途](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
 
-各模型的文件名和验证示例见[模型清单](MODEL_CARDS.md)。
+MPtrj-sAlex、OMat24 和 OMC25 权重采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，署名后可用于商业用途、改编和再分发。AQCat25 权重采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，限非商业用途，分享改编版本时须采用相同许可。
+
+[权重许可和署名示例](WEIGHTS_LICENSE.md) · [模型清单](MODEL_CARDS.md)
 
 ## 自建数据集
 

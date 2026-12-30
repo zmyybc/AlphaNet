@@ -2,12 +2,12 @@
 
 Run `alpha-download` with a model identifier to download its inference weights into `weights/`. For example, run `alpha-download mptrj-salex` or `alpha-download omat24`. Use `alpha-download --list` to check availability offline.
 
-| Identifier | Weights | Local validation file under `weights/` | Test case |
-| --- | --- | --- | --- |
-| `omat24` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-omat24.safetensors) | `alphanet-omat24.safetensors` | Periodic silicon |
-| `mptrj-salex` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-mptrj-salex.safetensors) | `alphanet-mptrj-salex.safetensors` | Rock salt NaCl |
-| `omc25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors) | `alphanet-omc25.safetensors` | Periodic benzene |
-| `aqcat25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors) | `alphanet-aqcat25.safetensors` | CO on Pt(111) |
+| Identifier | Weights | [Weight license](WEIGHTS_LICENSE.md) | Local validation file under `weights/` | Test case |
+| --- | --- | --- | --- | --- |
+| `omat24` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-omat24.safetensors) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | `alphanet-omat24.safetensors` | Periodic silicon |
+| `mptrj-salex` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-mptrj-salex.safetensors) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | `alphanet-mptrj-salex.safetensors` | Rock salt NaCl |
+| `omc25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | `alphanet-omc25.safetensors` | Periodic benzene |
+| `aqcat25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) | `alphanet-aqcat25.safetensors` | CO on Pt(111) |
 
 ## Zeolite dataset
 
