@@ -1,11 +1,11 @@
 # Model status and input files
 
-Run `alpha-download omc25` for the molecular crystal model or `alpha-download aqcat25` for the surface catalysis model. Run `alpha-download --list` to check availability offline.
+Run `alpha-download` with a model identifier to download its inference weights into `weights/`. For example, run `alpha-download mptrj-salex` or `alpha-download omat24`. Use `alpha-download --list` to check availability offline.
 
 | Identifier | Weights | Local validation file under `weights/` | Test case |
 | --- | --- | --- | --- |
-| `omat24` | Pending release | `alphanet-omat24.safetensors` | Periodic silicon |
-| `mptrj-salex` | Pending release | `alphanet-mptrj-salex.safetensors` | Rock salt NaCl |
+| `omat24` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-omat24.safetensors) | `alphanet-omat24.safetensors` | Periodic silicon |
+| `mptrj-salex` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-mptrj-salex.safetensors) | `alphanet-mptrj-salex.safetensors` | Rock salt NaCl |
 | `omc25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors) | `alphanet-omc25.safetensors` | Periodic benzene |
 | `aqcat25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors) | `alphanet-aqcat25.safetensors` | CO on Pt(111) |
 
@@ -25,7 +25,7 @@ print(cfg.cinf, cfg.phase_width, cfg.normalized_fte)
 print(cfg.moment_strength, cfg.moment_l3, cfg.moment_l4)
 ```
 
-Use [validation scripts](benchmarks.md) to test a candidate against the corresponding four-layer architecture. These scripts calculate a SHA-256 digest from the input. For a published model the downloader also checks the expected byte length and pinned SHA-256 before replacing a file. It refuses requests for a pending model without accessing the network. Use only trusted files.
+Use [validation scripts](benchmarks.md) to test a candidate against the corresponding four-layer architecture. These scripts calculate a SHA-256 digest from the input. The downloader verifies the file size and SHA-256 against the values pinned for each model before installing it. Use only trusted files.
 
 ## Architecture and limits
 

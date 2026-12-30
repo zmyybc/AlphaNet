@@ -10,6 +10,8 @@ This repository includes the smooth scalar model, training and export tools, ASE
 
 ## Pretrained models
 
+- **MPtrj-sAlex** — [Download weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-mptrj-salex.safetensors) or run `alpha-download mptrj-salex`.
+- **OMat24** — [Download weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-omat24.safetensors) or run `alpha-download omat24`.
 - **Molecular crystals** — [Download OMC25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors) or run `alpha-download omc25`. Trained on FAIR Chemistry’s [Open Molecular Crystals 2025 dataset](https://huggingface.co/datasets/facebook/OMC25).
 - **Surface catalysis** — [Download AQCat25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors) or run `alpha-download aqcat25`. Trained on SandboxAQ’s [AQCat25 dataset](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset) for noncommercial use under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
@@ -81,7 +83,7 @@ With a stress-trained model, `atoms.get_stress()` returns ASE Voigt components i
 
 ## Single-GPU acceleration for large systems
 
-AlphaNet can evaluate the full network on a large periodic cell one spatial domain at a time. The [single-GPU benchmark](docs/benchmarks.md#single-gpu-molecular-dynamics) includes a 10,077,696-atom silicon case with a locally supplied OMat24 checkpoint. The same engine supplies energies, forces and stress to ASE and drives LAMMPS through `fix external`.
+AlphaNet can evaluate the full network on a large periodic cell one spatial domain at a time. The [single-GPU benchmark](docs/benchmarks.md#single-gpu-molecular-dynamics) includes a 10,077,696-atom silicon case with an OMat24 checkpoint. The same engine supplies energies, forces and stress to ASE and drives LAMMPS through `fix external`.
 
 - **Build the neighbor graph on the GPU.** A CUDA cell list finds neighbors within the cutoff. The engine stores the directed graph in compressed sparse row format and groups nearby atoms into domains.
 - **Compute each site energy once.** A domain includes all neighbors needed by the message layers. The active region shrinks toward the owned atoms as the network advances. Differentiating their energy gives force contributions on both sides of each boundary. The engine accumulates those contributions in FP64.

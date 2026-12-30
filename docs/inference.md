@@ -8,15 +8,16 @@ Use the embedded model settings. The supplied templates use a 0.5 rad phase half
 
 ## Structure files
 
-`alpha-predict` evaluates an ASE-readable input one frame at a time. With the [local OMat24 input](MODEL_CARDS.md), run the following commands.
+`alpha-predict` evaluates an ASE-readable input one frame at a time. Download the [OMat24 weights](MODEL_CARDS.md) and run the silicon example.
 
 ```bash
+alpha-download omat24
 python -c "from ase.build import bulk; from ase.io import write; write('crystal.extxyz', bulk('Si', 'diamond', a=5.435, cubic=True))"
 alpha-predict crystal.extxyz --checkpoint weights/alphanet-omat24.safetensors --stress -o predicted.extxyz
 python -c "from ase.io import read; a=read('predicted.extxyz'); print(a.get_potential_energy(), a.get_forces(), a.get_stress())"
 ```
 
-Use `--checkpoint` or `-m` to load a local file. A plain state dictionary also needs `--config`. The separate `--model` option requests a pinned official download and fails for pending identifiers. Only open trusted structures and checkpoints. For ambiguous input names, give ASE an explicit format such as `--format vasp`.
+Use `--checkpoint` or `-m` to load a local file. A plain state dictionary also needs `--config`. Use `--model omat24` to download and verify the weights automatically. Only open trusted structures and checkpoints. For ambiguous input names, give ASE an explicit format such as `--format vasp`.
 
 ```bash
 alpha-predict crystal.extxyz -m weights/alphanet-omat24.safetensors \

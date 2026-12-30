@@ -1,4 +1,4 @@
-"""Keep local validation inputs separate from verified model downloads."""
+"""Download AlphaNet inference weights with pinned release versions and digests."""
 
 from __future__ import annotations
 
@@ -9,20 +9,28 @@ from urllib.request import urlopen
 
 import click
 
-RELEASE = "v0.2.1"
-BASE_URL = f"https://github.com/zmyybc/AlphaNet/releases/download/{RELEASE}"
-# These are the stable local names used by the validation scripts. Publish
-# only after pinning the final file size and SHA-256 of each inference file.
+RELEASE = "v0.2.2"
+BASE_URL = "https://github.com/zmyybc/AlphaNet/releases/download"
 MODELS = {
-    name: {"filename": f"alphanet-{name}.safetensors", "sha256": None, "bytes": None}
-    for name in ("mptrj-salex", "omat24")
+    "omat24": {
+        "filename": "alphanet-omat24.safetensors",
+        "sha256": "7a27ae8408ceb7728913b419b5aa7d7961f5555a5a03592af552f66355a6a0fa",
+        "bytes": 19365356,
+    },
+    "mptrj-salex": {
+        "filename": "alphanet-mptrj-salex.safetensors",
+        "sha256": "a9c9a8203134ebad4961f0b59f665ef0e3ddc8a8a19d77405d6e4bf30f61c4aa",
+        "bytes": 19365356,
+    },
 }
 MODELS["aqcat25"] = {
+    "release": "v0.2.1",
     "filename": "alphanet-aqcat25.safetensors",
     "sha256": "0d89746b6e607cf467566e9303fbf112f618c56c0b2fcc7cf741b73d6f3e1fc6",
     "bytes": 19365356,
 }
 MODELS["omc25"] = {
+    "release": "v0.2.1",
     "filename": "alphanet-omc25.safetensors",
     "sha256": "3184470edc1f1c8098ee3390036b0e2a1b271816174c411cd78b065e6401215d",
     "bytes": 19365356,
@@ -68,7 +76,8 @@ def download_model(name: str, directory="weights", *, overwrite=False) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = None
     try:
-        with urlopen(f"{BASE_URL}/{path.name}", timeout=90) as response:
+        release = info.get("release", RELEASE)
+        with urlopen(f"{BASE_URL}/{release}/{path.name}", timeout=90) as response:
             with NamedTemporaryFile(dir=path.parent, suffix=".part", delete=False) as handle:
                 temp = Path(handle.name)
                 while block := response.read(1024 * 1024):

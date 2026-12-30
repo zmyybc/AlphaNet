@@ -1,11 +1,13 @@
 # AlphaNet 中文快速上手
 
-安装后可以下载两套预训练权重。
+安装后可以下载四套预训练权重。
 
+- [MPtrj-sAlex 模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-mptrj-salex.safetensors)通过 `alpha-download mptrj-salex` 下载。
+- [OMat24 模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.2/alphanet-omat24.safetensors)通过 `alpha-download omat24` 下载。
 - [分子晶体模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors)使用 FAIR Chemistry 的 [OMC25 数据集](https://huggingface.co/datasets/facebook/OMC25)训练。运行 `alpha-download omc25` 下载。
 - [表面催化模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors)使用 SandboxAQ 的 [AQCat25 数据集](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset)训练。运行 `alpha-download aqcat25` 下载，仅限[非商业用途](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
 
-其他模型的发布状态见[模型清单](MODEL_CARDS.md)。
+各模型的文件名和验证示例见[模型清单](MODEL_CARDS.md)。
 
 ## 自建数据集
 
