@@ -2,8 +2,8 @@
 
 安装后可以下载两套预训练权重。
 
-- [分子晶体模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-omc25.safetensors)使用 FAIR Chemistry 的 [OMC25 数据集](https://huggingface.co/datasets/facebook/OMC25)训练。运行 `alpha-download omc25` 下载。
-- [表面催化模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-aqcat25.safetensors)使用 SandboxAQ 的 [AQCat25 数据集](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset)训练。运行 `alpha-download aqcat25` 下载，仅限[非商业用途](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
+- [分子晶体模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors)使用 FAIR Chemistry 的 [OMC25 数据集](https://huggingface.co/datasets/facebook/OMC25)训练。运行 `alpha-download omc25` 下载。
+- [表面催化模型](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors)使用 SandboxAQ 的 [AQCat25 数据集](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset)训练。运行 `alpha-download aqcat25` 下载，仅限[非商业用途](https://creativecommons.org/licenses/by-nc-sa/4.0/)。
 
 其他模型的发布状态见[模型清单](MODEL_CARDS.md)。
 

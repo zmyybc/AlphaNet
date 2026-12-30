@@ -6,8 +6,8 @@ Run `alpha-download omc25` for the molecular crystal model or `alpha-download aq
 | --- | --- | --- | --- |
 | `omat24` | Pending release | `alphanet-omat24.safetensors` | Periodic silicon |
 | `mptrj-salex` | Pending release | `alphanet-mptrj-salex.safetensors` | Rock salt NaCl |
-| `omc25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-omc25.safetensors) | `alphanet-omc25.safetensors` | Periodic benzene |
-| `aqcat25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-aqcat25.safetensors) | `alphanet-aqcat25.safetensors` | CO on Pt(111) |
+| `omc25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors) | `alphanet-omc25.safetensors` | Periodic benzene |
+| `aqcat25` | [Download](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors) | `alphanet-aqcat25.safetensors` | CO on Pt(111) |
 
 ## Zeolite dataset
 
@@ -39,7 +39,7 @@ The following data sources describe the intended model families. Cite the data a
 
 **OMat24.** Credit the FAIR Chemistry team and the [Open Materials 2024 dataset](https://huggingface.co/datasets/facebook/OMAT24) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
-**AQCat25.** The surface model was trained on energies and forces from SandboxAQ’s [AQCat25 dataset](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset). The released checkpoint is from step 108,000, selected by the lowest validation loss over 128 validation batches per evaluation. Credit SandboxAQ and the authors of the [AQCat25 paper](https://www.nature.com/articles/s41524-026-02099-6). The weights are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for noncommercial use. See [SandboxAQ's terms](https://www.sandboxaq.com/aqcat25) for commercial inquiries.
+**AQCat25.** The surface model was trained on energies and forces from SandboxAQ’s [AQCat25 dataset](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset). The released checkpoint is from step 116,160, selected by the lowest validation loss over 128 validation batches per evaluation. Credit SandboxAQ and the authors of the [AQCat25 paper](https://www.nature.com/articles/s41524-026-02099-6). The weights are licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for noncommercial use. See [SandboxAQ's terms](https://www.sandboxaq.com/aqcat25) for commercial inquiries.
 
 **MPtrj+sAlex.** Credit [the Materials Project and Jain et al.](https://pubs.aip.org/aip/apm/article/1/1/011002/119685/Commentary-The-Materials-Project-A-materials), [MPtrj](https://docs.materialsproject.org/services/ml-and-ai-applications/mptrj) and [Deng et al.](https://doi.org/10.1038/s42256-023-00716-3), [Alexandria](https://alexandria.icams.rub.de/about.html) and [sAlex](https://huggingface.co/datasets/colabfit/sAlex_train). Alexandria and the linked sAlex subset carry [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [MPtrj archive record](https://api.figshare.com/v2/articles/23713842) lists no separate license. Consult the [Materials Project terms](https://materialsproject.org/about/terms) for its source data. Check the applicable data terms before redistribution.
 

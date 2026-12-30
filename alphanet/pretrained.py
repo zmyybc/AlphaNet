@@ -9,7 +9,7 @@ from urllib.request import urlopen
 
 import click
 
-RELEASE = "v0.2.0"
+RELEASE = "v0.2.1"
 BASE_URL = f"https://github.com/zmyybc/AlphaNet/releases/download/{RELEASE}"
 # These are the stable local names used by the validation scripts. Publish
 # only after pinning the final file size and SHA-256 of each inference file.
@@ -19,7 +19,7 @@ MODELS = {
 }
 MODELS["aqcat25"] = {
     "filename": "alphanet-aqcat25.safetensors",
-    "sha256": "c5a120e16689da1480b2e086f58b3b49555d3941fb612688ab5186c5f0094c4c",
+    "sha256": "0d89746b6e607cf467566e9303fbf112f618c56c0b2fcc7cf741b73d6f3e1fc6",
     "bytes": 19365356,
 }
 MODELS["omc25"] = {

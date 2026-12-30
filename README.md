@@ -10,8 +10,8 @@ This repository includes the smooth scalar model, training and export tools, ASE
 
 ## Pretrained models
 
-- **Molecular crystals** — [Download OMC25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-omc25.safetensors) or run `alpha-download omc25`. Trained on FAIR Chemistry’s [Open Molecular Crystals 2025 dataset](https://huggingface.co/datasets/facebook/OMC25).
-- **Surface catalysis** — [Download AQCat25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.0/alphanet-aqcat25.safetensors) or run `alpha-download aqcat25`. Trained on SandboxAQ’s [AQCat25 dataset](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset) for noncommercial use under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- **Molecular crystals** — [Download OMC25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-omc25.safetensors) or run `alpha-download omc25`. Trained on FAIR Chemistry’s [Open Molecular Crystals 2025 dataset](https://huggingface.co/datasets/facebook/OMC25).
+- **Surface catalysis** — [Download AQCat25 weights](https://github.com/zmyybc/AlphaNet/releases/download/v0.2.1/alphanet-aqcat25.safetensors) or run `alpha-download aqcat25`. Trained on SandboxAQ’s [AQCat25 dataset](https://huggingface.co/datasets/SandboxAQ/aqcat25-dataset) for noncommercial use under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
 See [model availability and data sources](docs/MODEL_CARDS.md).
 
