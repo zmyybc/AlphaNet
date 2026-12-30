@@ -69,9 +69,10 @@ Forces require differentiation. Keep `torch.inference_mode()` off. In CUDA graph
 
 ## CO on Pt(111)
 
-The [AQCat25 example](../examples/aqcat_adsorption.py) uses a three-layer 3 × 3 Pt(111) slab with a 3.92 Å cubic lattice constant. A single CO sits above an atop site. The C atom is closer to the surface and the bond is 1.15 Å. Only the in-plane directions are periodic. Supply a local surface potential. Review the [dataset terms](MODEL_CARDS.md) for AQCat25.
+The [AQCat25 example](../examples/aqcat_adsorption.py) uses a three-layer 3 × 3 Pt(111) slab with a 3.92 Å cubic lattice constant. A single CO sits above an atop site. The C atom is closer to the surface and the bond is 1.15 Å. Only the in-plane directions are periodic. The [AQCat25 weights](MODEL_CARDS.md) are available for noncommercial use.
 
 ```bash
+alpha-download aqcat25
 python examples/aqcat_adsorption.py --checkpoint weights/alphanet-aqcat25.safetensors \
   --output co_pt.csv --check-forces
 ```
